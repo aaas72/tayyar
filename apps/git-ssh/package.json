@@ -1,0 +1,17 @@
+{
+  "name": "@tayyar/git-ssh",
+  "version": "0.0.0",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "description": "Thin SSH access layer (ADR-013, ADR-040): AuthorizedKeysCommand and forced command for OpenSSH. No business rules; the API decides.",
+  "type": "module",
+  "scripts": {
+    "lint": "tsc -p tsconfig.json --noEmit",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "node --test \"src/*.test.mjs\""
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^6.0.3"
+  }
+}

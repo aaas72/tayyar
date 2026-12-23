@@ -1,0 +1,29 @@
+# Pages sites in production and staging (ADR-066 §2, §5): HTTPS with the
+# wildcard certificate for *.PAGES_DOMAIN (pages_tls_cert/pages_tls_key,
+# the main certificate when none is given; its SAN must then hold the
+# wildcard). Port 80 only redirects. Rendered at start from PAGES_DOMAIN by
+# the image's envsubst step; an empty PAGES_DOMAIN gives a name nothing
+# matches. Dots in the domain match any character here; the API compares
+# the Host exactly.
+server {
+  listen 8080;
+  server_name "~^(?<pages_label>[a-z0-9-]+)\.${PAGES_DOMAIN}$";
+  include /etc/nginx/tayyar/allowlist.conf;
+  location / {
+    include /etc/nginx/tayyar/redirect.conf;
+  }
+}
+
+server {
+  listen 8443 ssl;
+  http2 on;
+  server_name "~^(?<pages_label>[a-z0-9-]+)\.${PAGES_DOMAIN}$";
+
+  ssl_certificate     /run/secrets/pages_tls_cert;
+  ssl_certificate_key /run/secrets/pages_tls_key;
+  include /etc/nginx/tayyar/tls.conf;
+
+  include /etc/nginx/tayyar/allowlist.conf;
+  add_header Strict-Transport-Security "max-age=31536000" always;
+  include /etc/nginx/tayyar/pages.conf;
+}

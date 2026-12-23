@@ -1,0 +1,195 @@
+# CI (P1-13, ARCHITECTURE_REVIEW R22). Third-party actions are pinned to a
+# commit SHA; the token is read-only.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NEXT_TELEMETRY_DISABLED: "1"
+  CHECKPOINT_DISABLE: "1"
+
+jobs:
+  test:
+    name: Lint, typecheck, test, build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Dependency audit (high and critical fail the build)
+        run: pnpm audit --audit-level high
+
+      - name: Lint (includes check-forbidden-apis)
+        run: pnpm lint
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Unit tests
+        run: pnpm test
+
+      # The same compose files and role init script as development, so CI
+      # proves a fresh database gets tayyar_migrator/tayyar_app (ADR-028). The
+      # .env.example placeholders are fine for a throwaway database.
+      - name: Start PostgreSQL
+        run: |
+          cp .env.example .env
+          # Throwaway key for this run only (base64 has no '|').
+          sed -i "s|^MFA_ENCRYPTION_KEY=.*|MFA_ENCRYPTION_KEY=$(openssl rand -base64 32)|" .env
+          pnpm db:up
+
+      - name: Apply migrations (as tayyar_migrator)
+        run: pnpm db:deploy
+
+      - name: Schema drift check (migrations == schema.prisma)
+        run: pnpm db:drift
+
+      - name: E2E tests (as tayyar_app)
+        run: pnpm test:e2e
+
+      - name: Build
+        run: pnpm build
+
+      - name: Stop PostgreSQL
+        # .env only exists once PostgreSQL was started; earlier failures need no cleanup.
+        if: always()
+        run: if [ -f .env ]; then docker compose down -v; fi
+
+  images:
+    name: Docker images
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build api image
+        run: docker build -f infrastructure/docker/api.Dockerfile -t tayyar/api:ci .
+
+      - name: Build web image
+        run: docker build -f infrastructure/docker/web.Dockerfile -t tayyar/web:ci .
+
+      - name: Build git-ssh image
+        run: docker build -f infrastructure/docker/git-ssh.Dockerfile -t tayyar/git-ssh:ci .
+
+      - name: Build runner image (Phase 12, ADR-060)
+        run: docker build -f infrastructure/docker/runner.Dockerfile -t tayyar/runner:ci .
+
+      - name: Build migrate image (Phase 10, ADR-056 §5)
+        run: docker build -f infrastructure/docker/api.Dockerfile --target migrate -t tayyar/migrate:ci .
+
+      # P10-09: no package managers at runtime; the API image has no Prisma CLI (R14).
+      - name: Runtime images carry no npm, corepack or Prisma CLI
+        run: |
+          for image in tayyar/api:ci tayyar/web:ci tayyar/git-ssh:ci tayyar/migrate:ci tayyar/runner:ci; do
+            docker run --rm --entrypoint sh "$image" -c '! command -v npm && ! command -v npx && ! command -v corepack && [ ! -d /usr/local/lib/node_modules/npm ]'
+          done
+          docker run --rm --entrypoint sh tayyar/api:ci -c '[ ! -e node_modules/.bin/prisma ] && [ ! -d node_modules/prisma ]'
+          test "$(docker run --rm --entrypoint id tayyar/migrate:ci -u)" != "0"
+
+      # ADR-056 §10: fixable HIGH/CRITICAL findings fail the build. Trivy 0.69.3,
+      # pinned by digest (the last clean release before the March 2026 supply
+      # chain compromise of 0.69.4-0.69.6). Images are scanned from `docker save`
+      # archives: the scanner never gets the Docker socket.
+      - name: Image scan (Trivy)
+        run: |
+          mkdir -p "$RUNNER_TEMP/trivy"
+          for image in api web git-ssh migrate runner; do
+            docker save "tayyar/$image:ci" -o "$RUNNER_TEMP/trivy/$image.tar"
+            docker run --rm -v "$RUNNER_TEMP/trivy:/work" \
+              aquasec/trivy:0.69.3@sha256:bcc376de8d77cfe086a917230e818dc9f8528e3c852f7b1aff648949b6258d1c \
+              image --cache-dir /work/cache --input "/work/$image.tar" --scanners vuln \
+              --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 --no-progress
+            rm "$RUNNER_TEMP/trivy/$image.tar"
+          done
+
+      # The production files must stay valid: compose (both env templates) and
+      # the TLS Nginx config with a throwaway certificate.
+      - name: Production compose and Nginx config
+        run: |
+          docker compose -p ci --env-file infrastructure/production/tayyar.env.example -f docker-compose.prod.yml config -q
+          docker compose -p ci-staging --env-file infrastructure/staging/staging.env -f docker-compose.prod.yml -f docker-compose.staging.yml config -q
+          tls="$RUNNER_TEMP/tls"; mkdir -p "$tls"
+          openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 1 -subj /CN=ci -keyout "$tls/key" -out "$tls/cert"
+          chmod 644 "$tls/key"
+          docker run --rm --add-host api:127.0.0.1 --add-host web:127.0.0.1 \
+            -v "$PWD/infrastructure/nginx/nginx.prod.conf:/etc/nginx/nginx.conf:ro" \
+            -v "$PWD/infrastructure/nginx/tayyar/http.conf:/etc/nginx/tayyar/http.conf:ro" -v "$PWD/infrastructure/nginx/tayyar/headers.conf:/etc/nginx/tayyar/headers.conf:ro" -v "$PWD/infrastructure/nginx/tayyar/locations.conf:/etc/nginx/tayyar/locations.conf:ro" \
+            -v "$PWD/infrastructure/nginx/redirect.conf:/etc/nginx/tayyar/redirect.conf:ro" \
+            -v "$PWD/infrastructure/nginx/allowlist.example.conf:/etc/nginx/tayyar/allowlist.conf:ro" \
+            -v "$tls/cert:/run/secrets/tls_cert:ro" -v "$tls/key:/run/secrets/tls_key:ro" \
+            nginxinc/nginx-unprivileged:alpine@sha256:b5047b9b76845eac124358373c6852377c52e4b05834a47647e955dd91cb8f1e nginx -t
+
+      - name: Images run as non-root
+        run: |
+          for image in tayyar/api:ci tayyar/web:ci tayyar/git-ssh:ci tayyar/runner:ci; do
+            uid=$(docker run --rm --entrypoint id "$image" -u)
+            echo "$image uid=$uid"
+            test "$uid" != "0"
+          done
+
+      - name: API image has git >= 2.45 and an app-owned storage root
+        run: |
+          docker run --rm --entrypoint git tayyar/api:ci --version
+          docker run --rm --entrypoint sh tayyar/api:ci -c \
+            'v=$(git --version | cut -d" " -f3); [ "$(printf "2.45\n%s\n" "$v" | sort -V | head -1)" = "2.45" ] && [ "$(stat -c %u:%a /srv/git)" = "10001:700" ]'
+
+      # Same Git as the API (AR-18); sshd config valid; fails closed without a
+      # token; starts as non-root and answers on 2222 (ADR-040 §2).
+      - name: git-ssh image checks
+        run: |
+          test "$(docker run --rm --entrypoint git tayyar/git-ssh:ci --version)" = "$(docker run --rm --entrypoint git tayyar/api:ci --version)"
+          ! docker run --rm tayyar/git-ssh:ci
+          docker run -d --name git-ssh-ci -e GIT_SSH_INTERNAL_TOKEN="$(openssl rand -hex 24)" tayyar/git-ssh:ci
+          for i in $(seq 1 30); do [ "$(docker inspect -f '{{.State.Health.Status}}' git-ssh-ci)" = healthy ] && break; sleep 1; done
+          docker inspect -f '{{.State.Health.Status}}' git-ssh-ci | grep -qx healthy
+          docker exec git-ssh-ci /usr/sbin/sshd -t -f /etc/tayyar-ssh/sshd_config
+          docker logs git-ssh-ci 2>&1 | grep -q 'Server listening on 0.0.0.0 port 2222'
+          ! docker logs git-ssh-ci 2>&1 | grep -qi 'unsupported option'
+          docker rm -f git-ssh-ci
+
+      # Real sshd + AuthorizedKeysCommand + forced command with a real git
+      # client against a stub internal API (P5-11).
+      - name: git-ssh SSH smoke test
+        run: node infrastructure/git-ssh/smoke.mjs tayyar/git-ssh:ci
+
+  secrets:
+    name: Secret scan (gitleaks)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # Full history, values redacted in the output. Image pinned by digest.
+      - name: gitleaks
+        run: >
+          docker run --rm -v "$PWD":/repo:ro
+          -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/repo
+          zricethezav/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
+          git --redact --no-banner -v /repo

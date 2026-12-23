@@ -1,0 +1,18 @@
+packages:
+  - "apps/*"
+  - "packages/*"
+
+# Only the dependencies listed as true may run install (postinstall) scripts.
+allowBuilds:
+  "@prisma/engines": true
+  prisma: true
+  sharp: false
+  unrs-resolver: false
+
+# Security fixes in transitive dependencies (P9-11; `pnpm audit` in CI).
+# Remove an entry once the parent package ships the fixed version itself.
+overrides:
+  # GHSA-7589-6fvf-x4pw (high), via prisma > @prisma/config, which pins 3.20.0.
+  "effect@<3.22.1": "3.22.5"
+  # GHSA-3924-r96c-gp9w (low), via @nestjs/cli (build-time only).
+  "minimatch@>=11.0.6 <11.0.10": "11.0.10"

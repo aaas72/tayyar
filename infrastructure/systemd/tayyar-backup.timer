@@ -1,0 +1,13 @@
+# Daily at 02:30 (server time). Persistent: a run missed while the server was
+# off happens at the next boot. The backup alert fires after 26 hours without
+# a successful backup (ALERT_BACKUP_MAX_AGE_HOURS).
+[Unit]
+Description=Daily Tayyar backup
+
+[Timer]
+OnCalendar=*-*-* 02:30:00
+RandomizedDelaySec=15min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,28 @@
+# Build context for infrastructure/docker/*.Dockerfile (context = repo root).
+# Secrets never enter an image.
+.env
+.env.*
+!.env.example
+**/*.pem
+**/*.key
+
+# VCS, local tooling, editors
+.git
+.github
+.claude
+.vscode
+.idea
+**/.DS_Store
+
+# Installed / generated output: rebuilt inside the image
+**/node_modules
+**/dist
+**/.next
+**/coverage
+**/*.tsbuildinfo
+apps/api/src/generated
+
+# Not needed to build or run
+docs
+**/*.md
+scripts/__fixtures__

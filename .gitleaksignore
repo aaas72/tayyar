@@ -1,0 +1,7 @@
+# gitleaks: findings reviewed and accepted (fingerprint = commit:file:rule:line).
+# All four are test fixtures (a form password, a padded runner token, an all-zero
+# key, a token marked "obviously fake"); none is a credential of any system.
+babbbbec12fef6624093b9294977b89e6019824e:apps/web/src/app/admin/users/admin-users.test.tsx:generic-api-key:227
+998d6bcf2e17c539de46521175ad9ea894d65869:apps/api/test/ci-docker.serial.e2e-spec.ts:generic-api-key:25
+5dffdbdfce359d61470d88999228119c85d4efc1:apps/api/src/modules/maintenance/backup-config.spec.ts:generic-api-key:44
+774d48a65414772daeb230efaddbc492693339d4:apps/web/src/app/setup-password/setup-password-form.test.tsx:generic-api-key:11

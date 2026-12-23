@@ -1,0 +1,19 @@
+# Tayyar nightly backup (Phase 10, ADR-056 §9; docs/operations/RUNBOOK.md §1).
+# Install: copy both units to /etc/systemd/system/, adjust WorkingDirectory
+# (the release checkout) and the env file path, then
+#   systemctl daemon-reload && systemctl enable --now tayyar-backup.timer
+# A failed run shows in `systemctl status`, in maintenance_runs and as the
+# "Yedek" alert (e-mail to the ADMINs).
+[Unit]
+Description=Tayyar backup (database and Git storage, encrypted)
+Requires=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/tayyar
+ExecStart=/usr/bin/docker compose -p tayyar --env-file /etc/tayyar/tayyar.env -f docker-compose.prod.yml run --rm -T backup
+# The backup holds the Git write freeze for seconds only; the rest may be slow.
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=6h

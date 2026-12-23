@@ -1,0 +1,50 @@
+# Development override (ADR-029). Loaded through COMPOSE_FILE in .env:
+#   COMPOSE_FILE=docker-compose.yml:docker-compose.dev.yml
+# Never use it on a server.
+#
+# Docker does not publish ports of a container that is attached only to
+# internal networks, so postgres joins an extra, non-internal `devhost`
+# network here. The port is bound to loopback only.
+networks:
+  devhost: {}
+
+services:
+  postgres:
+    environment:
+      # Shadow database for `prisma migrate dev`.
+      TAYYAR_SHADOW_DB: ${TAYYAR_SHADOW_DB:-tayyar_shadow}
+    networks:
+      - data
+      - devhost
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5440}:5432"
+
+  nginx:
+    ports:
+      - "127.0.0.1:${NGINX_PORT:-8080}:8080"
+
+  git-ssh:
+    ports:
+      - "127.0.0.1:${GIT_SSH_PORT:-2222}:2222"
+
+  # Mailpit (ADR-048 §8): catches every e-mail in development; nothing is
+  # delivered. SMTP on 127.0.0.1:1025, web interface on 127.0.0.1:8025.
+  # Start it with `pnpm mail:up`; set SMTP_HOST=127.0.0.1, SMTP_PORT=1025,
+  # SMTP_SECURITY=none and MAIL_FROM in .env.
+  mailpit:
+    # Multi-arch index digest of axllent/mailpit:v1.34.1. Update deliberately.
+    image: axllent/mailpit:v1.34.1@sha256:1c0beb8db617aa61841cfcbb166529a6c246f606059038e3b0bf08d609fbfb3d
+    profiles: [mail]
+    restart: unless-stopped
+    read_only: true
+    # messages live in memory-backed /tmp only; gone when the container stops
+    tmpfs: ["/tmp:size=64m"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      MP_MAX_MESSAGES: "500"
+    networks:
+      - devhost
+    ports:
+      - "127.0.0.1:1025:1025"
+      - "127.0.0.1:8025:8025"

@@ -1,0 +1,34 @@
+# Local staging (Phase 10, ADR-056 §1): docker-compose.prod.yml plus what only
+# this machine needs. Run it through `node scripts/deploy.mjs staging …`
+# (project tayyar-staging, settings in infrastructure/staging/staging.env).
+#
+# Mailpit stands in for the company SMTP relay: STARTTLS required, with the
+# staging CA's certificate, so the API's TLS check runs for real. The relay
+# network is internal here: staging needs no route out.
+networks:
+  egress-smtp:
+    internal: true
+  stagehost: {}
+
+services:
+  nginx:
+    volumes:
+      # HTTPS is published on 8443 here, so the redirect must carry the port.
+      - ./infrastructure/staging/nginx-redirect.conf:/etc/nginx/tayyar/redirect.conf:ro
+
+  mailpit:
+    image: axllent/mailpit:v1.34.1@sha256:1c0beb8db617aa61841cfcbb166529a6c246f606059038e3b0bf08d609fbfb3d
+    restart: unless-stopped
+    environment:
+      MP_MAX_MESSAGES: "500"
+      MP_SMTP_TLS_CERT: /run/secrets/tls_cert
+      MP_SMTP_TLS_KEY: /run/secrets/tls_key
+      MP_SMTP_REQUIRE_STARTTLS: "true"
+    secrets: [tls_cert, tls_key]
+    networks: [egress-smtp, stagehost]
+    ports:
+      - "127.0.0.1:8026:8025"
+    read_only: true
+    tmpfs: ["/tmp:size=64m"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]

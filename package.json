@@ -1,0 +1,36 @@
+{
+  "name": "tayyar",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "packageManager": "pnpm@12.4.1",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "pnpm --parallel --filter @tayyar/shared --filter @tayyar/api --filter @tayyar/web run dev",
+    "build": "pnpm -r run build",
+    "lint": "node scripts/check-forbidden-apis.mjs && pnpm -r run lint",
+    "test": "node --test \"scripts/*.test.mjs\" && pnpm -r run test",
+    "test:e2e": "pnpm --filter @tayyar/api run test:e2e",
+    "db:up": "docker compose up -d --wait postgres",
+    "db:down": "docker compose down",
+    "backup": "pnpm --filter @tayyar/api run build && pnpm --filter @tayyar/api run backup",
+    "restore": "pnpm --filter @tayyar/api run build && pnpm --filter @tayyar/api run restore",
+    "reconcile": "pnpm --filter @tayyar/api run build && pnpm --filter @tayyar/api run reconcile",
+    "mail:up": "docker compose --profile mail up -d mailpit",
+    "db:generate": "pnpm --filter @tayyar/api run prisma:generate",
+    "db:migrate": "pnpm --filter @tayyar/api run prisma:migrate",
+    "stack:up": "docker compose --profile full up -d --build --wait",
+    "stack:down": "docker compose --profile full stop nginx web api git-ssh",
+    "typecheck": "pnpm -r run typecheck",
+    "db:deploy": "pnpm --filter @tayyar/api run prisma:deploy",
+    "db:drift": "pnpm --filter @tayyar/api run prisma:drift",
+    "db:seed:demo": "node scripts/seed-demo.mjs",
+    "ci:runner": "pnpm --filter @tayyar/runner build && node --env-file=.env apps/runner/dist/main.js",
+    "admin:create": "pnpm --filter @tayyar/api run build && pnpm --filter @tayyar/api run admin:create",
+    "advisories:import": "pnpm --filter @tayyar/api run build && pnpm --filter @tayyar/api run advisories:import"
+  },
+  "devDependencies": {
+    "typescript": "^6.0.3"
+  }
+}

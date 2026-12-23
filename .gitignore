@@ -1,0 +1,46 @@
+# dependencies
+node_modules/
+.pnpm-store/
+.pnp
+.pnp.*
+
+# env & secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# build output
+dist/
+build/
+out/
+.next/
+*.tsbuildinfo
+next-env.d.ts
+
+# generated
+apps/api/src/generated/
+
+# testing
+coverage/
+
+# logs
+*.log
+npm-debug.log*
+.pnpm-debug.log*
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/*
+!.vscode/extensions.json
+
+# deployment
+.vercel
+
+# Local Git storage (GIT_STORAGE_ROOT in development)
+.data/
+
+# Local staging (Phase 10): generated secrets, certificates, backups
+.staging/

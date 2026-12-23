@@ -1,0 +1,22 @@
+# Tayyar firewall (INSTALL.md §3). iptables rules are lost on reboot; this
+# applies them before Docker starts, so the published ports are never open
+# without them. Docker keeps the DOCKER-USER chain it finds. Fails closed:
+# if the rules cannot be applied (bad settings), Docker does not start.
+# Install: copy to /etc/systemd/system/, write /etc/tayyar/firewall.env
+# (infrastructure/firewall/firewall.env.example), then
+#   systemctl daemon-reload && systemctl enable --now tayyar-firewall.service
+[Unit]
+Description=Tayyar firewall rules (DOCKER-USER)
+Wants=network-pre.target
+Before=network-pre.target docker.service
+After=local-fs.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+EnvironmentFile=/etc/tayyar/firewall.env
+ExecStart=/opt/tayyar/infrastructure/firewall/tayyar-firewall.sh
+
+[Install]
+WantedBy=multi-user.target
+RequiredBy=docker.service

@@ -1,0 +1,44 @@
+# git-ssh (ADR-013, ADR-040 §2): OpenSSH as the non-root user `git`, Git
+# transport only. Keys come from the API (AuthorizedKeysCommand); every key
+# is restricted to the forced command tayyar-serve.
+
+Port 2222
+ListenAddress 0.0.0.0
+PidFile none
+HostKey /etc/tayyar-ssh/host-keys/ssh_host_ed25519_key
+HostKey /etc/tayyar-ssh/host-keys/ssh_host_ecdsa_key
+
+AllowUsers git
+PermitRootLogin no
+AuthenticationMethods publickey
+PubkeyAuthentication yes
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+HostbasedAuthentication no
+AuthorizedKeysFile none
+AuthorizedKeysCommand /usr/local/bin/tayyar-keys %f
+AuthorizedKeysCommandUser git
+
+# Only the protocol version reaches git (tayyar-serve accepts `version=2` only).
+AcceptEnv GIT_PROTOCOL
+PermitUserEnvironment no
+
+# No shells, no tunnels, no files (also enforced per key with `restrict`).
+PermitTTY no
+AllowTcpForwarding no
+AllowStreamLocalForwarding no
+AllowAgentForwarding no
+X11Forwarding no
+PermitTunnel no
+GatewayPorts no
+DisableForwarding yes
+
+LoginGraceTime 30
+MaxAuthTries 3
+MaxSessions 4
+MaxStartups 30:50:100
+ClientAliveInterval 60
+ClientAliveCountMax 10
+UseDNS no
+PrintMotd no
+LogLevel INFO

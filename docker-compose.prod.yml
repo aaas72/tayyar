@@ -1,0 +1,424 @@
+# Tayyar, production (Phase 10, ADR-056). Self-contained: used alone in
+# production and with docker-compose.staging.yml for the local staging stack.
+# Settings come from an env file (template: infrastructure/production/
+# tayyar.env.example); secrets only from files (scripts/deploy.mjs secrets).
+#
+#   docker compose -p tayyar --env-file /etc/tayyar/tayyar.env -f docker-compose.prod.yml up -d --build --wait
+#   docker compose … run --rm backup            # ops profile: backup, restore, reconcile
+#
+# See docs/operations/INSTALL.md.
+
+name: tayyar
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: "5"
+
+x-hardening: &hardening
+  # A PID 1 that reaps orphans (Docker's built-in tini): Node and sshd do not,
+  # and a never-reaped child holds a slot of pids_limit (ADR-076).
+  init: true
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  logging: *logging
+
+# Settings every API process reads (the server and the ops commands).
+x-api-env: &api-env
+  DATABASE_URL_FILE: /run/secrets/database_url
+  MFA_ENCRYPTION_KEY_FILE: /run/secrets/mfa_encryption_key
+  MFA_ENCRYPTION_KEY_ID: ${MFA_ENCRYPTION_KEY_ID:-k1}
+  # Two-step verification, off by default (ADR-061)
+  MFA_ENABLED: ${MFA_ENABLED:-false}
+  # Key rotation only (INSTALL.md §8): the old key; an empty file means none.
+  MFA_PREVIOUS_ENCRYPTION_KEY_FILE: /run/secrets/mfa_previous_encryption_key
+  MFA_PREVIOUS_ENCRYPTION_KEY_ID: ${MFA_PREVIOUS_ENCRYPTION_KEY_ID:-}
+  GIT_SSH_INTERNAL_TOKEN_FILE: /run/secrets/git_ssh_internal_token
+  # Shared with the CI runner (ADR-060 §4); an empty file = CI runs stay queued.
+  CI_RUNNER_TOKEN_FILE: /run/secrets/ci_runner_token
+  APP_ORIGINS: ${APP_ORIGINS:?APP_ORIGINS is not set (https://git.example.com)}
+  APP_PUBLIC_URL: ${APP_PUBLIC_URL:-}
+  # Pages (ADR-066): empty = off. Sites at https://<label>.<PAGES_DOMAIN>;
+  # needs a wildcard DNS record and certificate (INSTALL.md §11).
+  PAGES_DOMAIN: ${PAGES_DOMAIN:-}
+  PAGES_PORT: ${PAGES_PORT:-}
+  PAGES_MAX_SITE_BYTES: ${PAGES_MAX_SITE_BYTES:-}
+  PAGES_MAX_FILES: ${PAGES_MAX_FILES:-}
+  TRUSTED_PROXIES: uniquelocal
+  GIT_STORAGE_ROOT: /srv/git
+  API_INTERNAL_HOST: api-internal
+  API_INTERNAL_PORT: "3101"
+  GIT_SSH_URL: ${GIT_SSH_URL:-}
+  AUDIT_ANCHOR_FILE: /srv/audit/anchors.jsonl
+  ALERT_BACKUP_MAX_AGE_HOURS: ${ALERT_BACKUP_MAX_AGE_HOURS:-26}
+  SMTP_HOST: ${SMTP_HOST:-}
+  SMTP_PORT: ${SMTP_PORT:-}
+  SMTP_SECURITY: ${SMTP_SECURITY:-starttls}
+  SMTP_USER: ${SMTP_USER:-}
+  SMTP_PASSWORD_FILE: /run/secrets/smtp_password
+  MAIL_FROM: ${MAIL_FROM:-}
+  # A company CA for the SMTP relay's certificate (empty = system CAs only).
+  NODE_EXTRA_CA_CERTS: ${NODE_EXTRA_CA_CERTS:-}
+
+x-api-secrets: &api-secrets
+  - database_url
+  - mfa_encryption_key
+  - mfa_previous_encryption_key
+  - git_ssh_internal_token
+  - ci_runner_token
+  - smtp_password
+  - extra_ca_certs
+
+networks:
+  # Fixed bridge names for the host firewall (DOCKER-USER, INSTALL.md §3):
+  # edge takes connections in but starts none; egress-smtp reaches only the relay.
+  edge:
+    driver_opts:
+      com.docker.network.bridge.name: tayyar-edge
+  app:
+    internal: true
+  data:
+    internal: true
+  gitint:
+    internal: true
+  # Only the api joins it. In production the server firewall lets it reach
+  # the company SMTP relay and nothing else (INSTALL.md, ADR-056 §8).
+  egress-smtp:
+    driver_opts:
+      com.docker.network.bridge.name: tayyar-smtp
+  # The CI job network (tayyar-ci-jobs, Linux bridge tayyar-ci, no traffic between
+  # jobs) is not listed here: no service of this file joins it, so the runner
+  # creates it at start (ADR-060 §6). The server firewall keeps the tayyar-ci
+  # bridge away from private networks and the host (INSTALL.md §3).
+
+secrets:
+  postgres_password:
+    file: ${SECRETS_DIR:?SECRETS_DIR is not set}/postgres_password
+  tayyar_migrator_password:
+    file: ${SECRETS_DIR}/tayyar_migrator_password
+  tayyar_app_password:
+    file: ${SECRETS_DIR}/tayyar_app_password
+  database_url:
+    file: ${SECRETS_DIR}/database_url
+  migration_database_url:
+    file: ${SECRETS_DIR}/migration_database_url
+  mfa_encryption_key:
+    file: ${SECRETS_DIR}/mfa_encryption_key
+  mfa_previous_encryption_key:
+    file: ${SECRETS_DIR}/mfa_previous_encryption_key
+  git_ssh_internal_token:
+    file: ${SECRETS_DIR}/git_ssh_internal_token
+  ci_runner_token:
+    file: ${SECRETS_DIR}/ci_runner_token
+  backup_encryption_key:
+    file: ${SECRETS_DIR}/backup_encryption_key
+  smtp_password:
+    file: ${SECRETS_DIR}/smtp_password
+  tls_cert:
+    file: ${TLS_CERT_FILE:?TLS_CERT_FILE is not set}
+  tls_key:
+    file: ${TLS_KEY_FILE:?TLS_KEY_FILE is not set}
+  # Pages (ADR-066 §2): the wildcard certificate for *.PAGES_DOMAIN; the main
+  # one when not given (its SAN must then hold the wildcard).
+  pages_tls_cert:
+    file: ${PAGES_TLS_CERT_FILE:-${TLS_CERT_FILE}}
+  pages_tls_key:
+    file: ${PAGES_TLS_KEY_FILE:-${TLS_KEY_FILE}}
+  extra_ca_certs:
+    file: ${EXTRA_CA_CERTS_FILE:-/dev/null}
+
+services:
+  postgres:
+    image: postgres:18-alpine@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-tayyar}
+      POSTGRES_DB: ${POSTGRES_DB:-tayyar}
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+      TAYYAR_MIGRATOR_PASSWORD_FILE: /run/secrets/tayyar_migrator_password
+      TAYYAR_APP_PASSWORD_FILE: /run/secrets/tayyar_app_password
+    secrets: [postgres_password, tayyar_migrator_password, tayyar_app_password]
+    networks: [data]
+    volumes:
+      - pgdata:/var/lib/postgresql
+      - ./infrastructure/docker/postgres/init:/docker-entrypoint-initdb.d:ro
+    <<: *hardening
+    # The entrypoint drops from root to the postgres user and fixes ownership.
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+    tmpfs: [/tmp, /var/run/postgresql]
+    shm_size: 256m
+    mem_limit: ${POSTGRES_MEM_LIMIT:-2g}
+    cpus: ${POSTGRES_CPUS:-2}
+    pids_limit: 200
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # One-shot: `prisma migrate deploy` as tayyar_migrator, then exit (ADR-056 §5).
+  migrate:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/api.Dockerfile
+      target: migrate
+    image: tayyar/migrate:${TAYYAR_VERSION:-local}
+    restart: "no"
+    environment:
+      MIGRATION_DATABASE_URL_FILE: /run/secrets/migration_database_url
+    secrets: [migration_database_url]
+    networks: [data]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    <<: *hardening
+    tmpfs: [/tmp]
+    mem_limit: 512m
+    pids_limit: 100
+
+  api:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/api.Dockerfile
+    image: tayyar/api:${TAYYAR_VERSION:-local}
+    restart: unless-stopped
+    environment: *api-env
+    secrets: *api-secrets
+    networks:
+      app: {}
+      data: {}
+      gitint:
+        aliases: [api-internal]
+      egress-smtp: {}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    volumes:
+      - git_storage:/srv/git
+      - ${AUDIT_DIR_HOST:?AUDIT_DIR_HOST is not set}:/srv/audit
+    <<: *hardening
+    tmpfs: [/tmp]
+    mem_limit: ${API_MEM_LIMIT:-2g}
+    cpus: ${API_CPUS:-2}
+    pids_limit: 512
+
+  git-ssh:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/git-ssh.Dockerfile
+    image: tayyar/git-ssh:${TAYYAR_VERSION:-local}
+    restart: unless-stopped
+    environment:
+      GIT_SSH_INTERNAL_TOKEN_FILE: /run/secrets/git_ssh_internal_token
+      TAYYAR_INTERNAL_API: http://api-internal:3101
+      GIT_STORAGE_ROOT: /srv/git
+    secrets: [git_ssh_internal_token]
+    networks: [edge, gitint]
+    ports:
+      - "${SSH_PUBLISH:-2222}:2222"
+    depends_on:
+      api:
+        condition: service_healthy
+    volumes:
+      - git_storage:/srv/git
+      - git_ssh_host_keys:/etc/tayyar-ssh/host-keys
+    <<: *hardening
+    tmpfs:
+      - /tmp
+      - /run/tayyar-ssh:uid=10001,gid=10001,mode=0700
+    mem_limit: ${GIT_SSH_MEM_LIMIT:-1g}
+    cpus: ${GIT_SSH_CPUS:-2}
+    pids_limit: 512
+
+  # CI runner (ADR-060 §4-6): the only container with the Docker socket. It
+  # reaches the API's internal listener over gitint and starts job containers
+  # on tayyar-ci-jobs; it holds no business rules, no git and no repository data.
+  # Remaining risk: the socket is root-equivalent on the host (INSTALL.md §11
+  # describes moving the runner to its own VM).
+  runner:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/runner.Dockerfile
+    image: tayyar/runner:${TAYYAR_VERSION:-local}
+    restart: unless-stopped
+    environment:
+      TAYYAR_INTERNAL_API: http://api-internal:3101
+      CI_RUNNER_TOKEN_FILE: /run/secrets/ci_runner_token
+      CI_RUNNER_NAME: ${CI_RUNNER_NAME:-runner-1}
+      CI_RUNNER_MAX_JOBS: ${CI_RUNNER_MAX_JOBS:-2}
+      CI_JOB_NETWORK: tayyar-ci-jobs
+      CI_HTTP_PROXY: ${CI_HTTP_PROXY:-}
+      CI_NO_PROXY: ${CI_NO_PROXY:-}
+      # Optional gVisor (runsc) or another runtime installed on the host.
+      CI_JOB_RUNTIME: ${CI_JOB_RUNTIME:-}
+      # Most a job may write (workspace, /tmp, caches) before it is stopped; the disk is shared.
+      CI_JOB_DISK_MB: ${CI_JOB_DISK_MB:-10240}
+      DOCKER_SOCKET: /var/run/docker.sock
+    secrets: [ci_runner_token]
+    networks: [gitint]
+    group_add: ["${DOCKER_SOCKET_GID:?DOCKER_SOCKET_GID is not set (stat -c %g /var/run/docker.sock)}"]
+    volumes:
+      - ${DOCKER_SOCKET_HOST:-/var/run/docker.sock}:/var/run/docker.sock
+    depends_on:
+      api:
+        condition: service_healthy
+    <<: *hardening
+    tmpfs: [/tmp]
+    mem_limit: 256m
+    cpus: 1
+    pids_limit: 100
+
+  web:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/web.Dockerfile
+      args:
+        API_URL: http://api:3001
+    image: tayyar/web:${TAYYAR_VERSION:-local}
+    restart: unless-stopped
+    networks: [app]
+    environment:
+      # interface language for people who have not chosen one (ADR-084): tr | en
+      TAYYAR_DEFAULT_LOCALE: ${TAYYAR_DEFAULT_LOCALE:-tr}
+    <<: *hardening
+    tmpfs:
+      - /tmp
+      - /app/apps/web/.next/cache:uid=10001,gid=10001
+    mem_limit: ${WEB_MEM_LIMIT:-1g}
+    cpus: ${WEB_CPUS:-1}
+    pids_limit: 200
+
+  nginx:
+    image: nginxinc/nginx-unprivileged:alpine@sha256:b5047b9b76845eac124358373c6852377c52e4b05834a47647e955dd91cb8f1e
+    restart: unless-stopped
+    networks: [edge, app]
+    ports:
+      - "${HTTPS_PUBLISH:-443}:8443"
+      - "${HTTP_PUBLISH:-80}:8080"
+    secrets: [tls_cert, tls_key, pages_tls_cert, pages_tls_key]
+    environment:
+      # Pages server blocks (ADR-066 §5), rendered at start into /tmp
+      PAGES_DOMAIN: ${PAGES_DOMAIN:-}
+      NGINX_ENVSUBST_OUTPUT_DIR: /tmp
+      NGINX_ENVSUBST_FILTER: ^PAGES_
+    volumes:
+      - ./infrastructure/nginx/nginx.prod.conf:/etc/nginx/nginx.conf:ro
+      - ./infrastructure/nginx/tayyar/http.conf:/etc/nginx/tayyar/http.conf:ro
+      - ./infrastructure/nginx/tayyar/headers.conf:/etc/nginx/tayyar/headers.conf:ro
+      - ./infrastructure/nginx/tayyar/locations.conf:/etc/nginx/tayyar/locations.conf:ro
+      - ./infrastructure/nginx/tayyar/tls.conf:/etc/nginx/tayyar/tls.conf:ro
+      - ./infrastructure/nginx/tayyar/pages.conf:/etc/nginx/tayyar/pages.conf:ro
+      - ./infrastructure/nginx/templates/pages.prod.conf.template:/etc/nginx/templates/pages.conf.template:ro
+      - ./infrastructure/nginx/redirect.conf:/etc/nginx/tayyar/redirect.conf:ro
+      - ${NGINX_ALLOWLIST:-./infrastructure/nginx/allowlist.empty.conf}:/etc/nginx/tayyar/allowlist.conf:ro
+    depends_on:
+      api:
+        condition: service_healthy
+      web:
+        condition: service_healthy
+    <<: *hardening
+    tmpfs: [/tmp]
+    mem_limit: ${NGINX_MEM_LIMIT:-256m}
+    cpus: ${NGINX_CPUS:-1}
+    pids_limit: 200
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/api/health/live"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+
+  # --- maintenance commands (profile ops; docker compose run --rm <name>) ---
+  backup:
+    profiles: [ops]
+    image: tayyar/api:${TAYYAR_VERSION:-local}
+    command: ["node", "dist/cli/backup.js"]
+    environment: &ops-env
+      <<: *api-env
+      BACKUP_DIR: /backups
+      BACKUP_ENCRYPTION_KEY_FILE: /run/secrets/backup_encryption_key
+      BACKUP_DATABASE_URL_FILE: /run/secrets/migration_database_url
+      BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-90}
+    secrets: &ops-secrets
+      - database_url
+      - mfa_encryption_key
+      - mfa_previous_encryption_key
+      - git_ssh_internal_token
+      - ci_runner_token
+      - smtp_password
+      - extra_ca_certs
+      - backup_encryption_key
+      - migration_database_url
+    networks: [data]
+    volumes: &ops-volumes
+      - git_storage:/srv/git
+      - ${AUDIT_DIR_HOST}:/srv/audit
+      - ${BACKUP_DIR_HOST:?BACKUP_DIR_HOST is not set}:/backups
+    <<: *hardening
+    tmpfs: [/tmp]
+    restart: "no"
+
+  # docker compose run --rm restore <backup name>  (stop api and git-ssh first; RUNBOOK §2)
+  restore:
+    profiles: [ops]
+    image: tayyar/api:${TAYYAR_VERSION:-local}
+    entrypoint: ["node", "dist/cli/restore.js"]
+    environment: *ops-env
+    secrets: *ops-secrets
+    networks: [data]
+    volumes: *ops-volumes
+    <<: *hardening
+    tmpfs: [/tmp]
+    restart: "no"
+
+  # docker compose run --rm reconcile [--apply]
+  reconcile:
+    profiles: [ops]
+    image: tayyar/api:${TAYYAR_VERSION:-local}
+    entrypoint: ["node", "dist/cli/reconcile.js"]
+    environment: *ops-env
+    secrets: *ops-secrets
+    networks: [data]
+    volumes: *ops-volumes
+    <<: *hardening
+    tmpfs: [/tmp]
+    restart: "no"
+
+  # docker compose run --rm admin-create --username … --email … --name "…"
+  # Prints a one-time activation link (first ADMIN, INSTALL.md).
+  admin-create:
+    profiles: [ops]
+    image: tayyar/api:${TAYYAR_VERSION:-local}
+    entrypoint: ["node", "dist/cli/admin-create.js"]
+    environment: *api-env
+    secrets: *api-secrets
+    networks: [data]
+    volumes:
+      - ${AUDIT_DIR_HOST}:/srv/audit
+    <<: *hardening
+    tmpfs: [/tmp]
+    restart: "no"
+
+  # docker compose run --rm mfa-rekey: after an MFA key rotation, moves every
+  # TOTP secret to the current key (INSTALL.md §8). Exit 0 = none left.
+  mfa-rekey:
+    profiles: [ops]
+    image: tayyar/api:${TAYYAR_VERSION:-local}
+    entrypoint: ["node", "dist/cli/mfa-rekey.js"]
+    environment: *api-env
+    secrets: *api-secrets
+    networks: [data]
+    volumes:
+      - ${AUDIT_DIR_HOST}:/srv/audit
+    <<: *hardening
+    tmpfs: [/tmp]
+    restart: "no"
+
+volumes:
+  pgdata:
+  git_storage:
+  git_ssh_host_keys:

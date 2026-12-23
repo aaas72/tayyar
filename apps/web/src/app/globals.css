@@ -1,0 +1,343 @@
+@import "tailwindcss";
+
+/*
+ * Design tokens (ADR-041 §2, colours from ADR-045 §4: Tayyar navy #0B3366 and
+ * teal #18C2B8; GitHub-like grey neutrals from ADR-063). Screens use only these colour names (bg-canvas, text-muted,
+ * border-line, bg-primary …), never raw palette classes. Light and dark
+ * follow the operating system unless the user picked one (ADR-046). tokens.test.ts checks the
+ * text/background pairs for WCAG AA contrast. White on teal is 2.2:1, so
+ * teal (brand) is never a text or text-background colour.
+ */
+:root {
+  color-scheme: light;
+  --page: #ffffff;
+  --canvas: #ffffff;
+  --subtle: #f6f8fa;
+  --inset: #eff2f5;
+  --selected: #e6eaef;
+  --line: #d1d9e0;
+  --line-muted: #dfe4ea;
+  --fg: #1f2328;
+  --muted: #59636e;
+  --on-emphasis: #ffffff;
+
+  --primary: #0b3366;
+  --primary-hover: #0f4185;
+  --on-primary: #ffffff;
+  --brand: #18c2b8;
+  --brand-subtle: #e7f8f6;
+  --accent: #0f4185;
+  --accent-emphasis: #0f4185;
+  --accent-subtle: #e8f0fa;
+  --success: #17733a;
+  --success-emphasis: #1a7f40;
+  --success-emphasis-hover: #156a35;
+  --success-subtle: #e6f4ea;
+  --danger: #c0262d;
+  --danger-emphasis: #c0262d;
+  --danger-subtle: #fdebec;
+  --attention: #845400;
+  --attention-subtle: #fff5d6;
+  --done: #6f3bc4;
+  --done-emphasis: #7643cc;
+  --done-subtle: #f2ecfc;
+  --neutral-emphasis: #5b6b82;
+  /* Contribution calendar (ADR-047 §5): empty day, then four teal steps. */
+  --heat-0: #eff2f5;
+  --heat-1: #b9ebe6;
+  --heat-2: #6fd6cc;
+  --heat-3: #18b3a9;
+  --heat-4: #0b7069;
+}
+
+/* Dark: chosen in the account menu (ADR-046) … */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --page: #0d1117;
+  --canvas: #0d1117;
+  --subtle: #151b23;
+  --inset: #010409;
+  --selected: #262c36;
+  --line: #3d444d;
+  --line-muted: #2a313c;
+  --fg: #f0f6fc;
+  --muted: #9198a1;
+  --on-emphasis: #ffffff;
+
+  --primary: #18c2b8;
+  --primary-hover: #4fd3ca;
+  --on-primary: #072348;
+  --brand: #18c2b8;
+  --brand-subtle: #0f3438;
+  --accent: #7fd9d0;
+  --accent-emphasis: #0e8079;
+  --accent-subtle: #0f3438;
+  --success: #5bd486;
+  --success-emphasis: #1f7a3e;
+  --success-emphasis-hover: #19693a;
+  --success-subtle: #103326;
+  --danger: #ff8a85;
+  --danger-emphasis: #c42f34;
+  --danger-subtle: #3a1a2a;
+  --attention: #e8bf5a;
+  --attention-subtle: #2f2a1c;
+  --done: #c3a6f7;
+  --done-emphasis: #7a4bd0;
+  --done-subtle: #261f4a;
+  --neutral-emphasis: #656c76;
+  --heat-0: #1f242c;
+  --heat-1: #0e4a55;
+  --heat-2: #11706c;
+  --heat-3: #16a39a;
+  --heat-4: #5fe0d6;
+}
+
+/* … or the operating system's preference while the choice is "Sistem". Same values as above (tokens.test.ts). */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --page: #0d1117;
+    --canvas: #0d1117;
+    --subtle: #151b23;
+    --inset: #010409;
+    --selected: #262c36;
+    --line: #3d444d;
+    --line-muted: #2a313c;
+    --fg: #f0f6fc;
+    --muted: #9198a1;
+    --on-emphasis: #ffffff;
+
+    --primary: #18c2b8;
+    --primary-hover: #4fd3ca;
+    --on-primary: #072348;
+    --brand: #18c2b8;
+    --brand-subtle: #0f3438;
+    --accent: #7fd9d0;
+    --accent-emphasis: #0e8079;
+    --accent-subtle: #0f3438;
+    --success: #5bd486;
+    --success-emphasis: #1f7a3e;
+    --success-emphasis-hover: #19693a;
+    --success-subtle: #103326;
+    --danger: #ff8a85;
+    --danger-emphasis: #c42f34;
+    --danger-subtle: #3a1a2a;
+    --attention: #e8bf5a;
+    --attention-subtle: #2f2a1c;
+    --done: #c3a6f7;
+    --done-emphasis: #7a4bd0;
+    --done-subtle: #261f4a;
+    --neutral-emphasis: #656c76;
+    --heat-0: #1f242c;
+    --heat-1: #0e4a55;
+    --heat-2: #11706c;
+    --heat-3: #16a39a;
+    --heat-4: #5fe0d6;
+  }
+}
+
+@theme inline {
+  --color-page: var(--page);
+  --color-canvas: var(--canvas);
+  --color-subtle: var(--subtle);
+  --color-inset: var(--inset);
+  --color-selected: var(--selected);
+  --color-line: var(--line);
+  --color-line-muted: var(--line-muted);
+  --color-fg: var(--fg);
+  --color-muted: var(--muted);
+  --color-on-emphasis: var(--on-emphasis);
+  --color-accent: var(--accent);
+  --color-accent-emphasis: var(--accent-emphasis);
+  --color-accent-subtle: var(--accent-subtle);
+  --color-success: var(--success);
+  --color-success-emphasis: var(--success-emphasis);
+  --color-success-emphasis-hover: var(--success-emphasis-hover);
+  --color-success-subtle: var(--success-subtle);
+  --color-danger: var(--danger);
+  --color-danger-emphasis: var(--danger-emphasis);
+  --color-danger-subtle: var(--danger-subtle);
+  --color-attention: var(--attention);
+  --color-attention-subtle: var(--attention-subtle);
+  --color-done: var(--done);
+  --color-done-emphasis: var(--done-emphasis);
+  --color-done-subtle: var(--done-subtle);
+  --color-neutral-emphasis: var(--neutral-emphasis);
+  --color-heat-0: var(--heat-0);
+  --color-heat-1: var(--heat-1);
+  --color-heat-2: var(--heat-2);
+  --color-heat-3: var(--heat-3);
+  --color-heat-4: var(--heat-4);
+  --color-brand: var(--brand);
+  --color-brand-subtle: var(--brand-subtle);
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-on-primary: var(--on-primary);
+  /* ADR-063: the system font stack, as on GitHub; no web font download. */
+  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+}
+
+@layer base {
+  body {
+    background: var(--page);
+    color: var(--fg);
+    font-family: var(--font-sans);
+    font-size: 14px;
+    line-height: 1.5;
+  }
+
+  /* One visible focus style everywhere (ADR-041 §7). */
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+    border-radius: 4px;
+  }
+
+  a {
+    text-underline-offset: 2px;
+  }
+
+  summary {
+    list-style: none;
+  }
+  summary::-webkit-details-marker {
+    display: none;
+  }
+}
+
+/* Rendered Markdown (README, comments): typography on the design tokens. */
+@layer components {
+  .markdown {
+    font-size: 15px;
+    line-height: 1.65;
+    overflow-wrap: break-word;
+  }
+  .markdown > :first-child {
+    margin-top: 0;
+  }
+  .markdown > :last-child {
+    margin-bottom: 0;
+  }
+  .markdown :where(p, ul, ol, blockquote, pre, table, dl, details) {
+    margin-top: 0;
+    margin-bottom: 1rem;
+  }
+  .markdown :where(h1, h2, h3, h4, h5, h6) {
+    margin-top: 1.5rem;
+    margin-bottom: 1rem;
+    font-weight: 600;
+    line-height: 1.25;
+  }
+  .markdown h1 {
+    font-size: 2em;
+    padding-bottom: 0.3em;
+    border-bottom: 1px solid var(--line-muted);
+  }
+  .markdown h2 {
+    font-size: 1.5em;
+    padding-bottom: 0.3em;
+    border-bottom: 1px solid var(--line-muted);
+  }
+  .markdown h3 {
+    font-size: 1.25em;
+  }
+  .markdown h4 {
+    font-size: 1em;
+  }
+  .markdown :where(h5, h6) {
+    font-size: 0.875em;
+    color: var(--muted);
+  }
+  .markdown a {
+    color: var(--accent);
+  }
+  .markdown a:hover {
+    text-decoration: underline;
+  }
+  .markdown ul {
+    list-style: disc;
+    padding-left: 2em;
+  }
+  .markdown ol {
+    list-style: decimal;
+    padding-left: 2em;
+  }
+  .markdown li + li {
+    margin-top: 0.25em;
+  }
+  .markdown :where(ul, ol) :where(ul, ol) {
+    margin-bottom: 0;
+  }
+  /* Task list boxes are read-only (disabled), which browsers draw faded;
+     drawn here so they stay legible (ADR-055 §4). Checked: filled square. */
+  .markdown li > input[type="checkbox"] {
+    appearance: none;
+    width: 0.95em;
+    height: 0.95em;
+    margin: 0 0.45em 0.2em -1.45em;
+    vertical-align: middle;
+    border: 1.5px solid var(--muted);
+    border-radius: 3px;
+    background: var(--canvas);
+    opacity: 1;
+  }
+  .markdown li > input[type="checkbox"]:checked {
+    border-color: var(--primary);
+    background: var(--primary);
+    box-shadow: inset 0 0 0 2px var(--canvas);
+  }
+  .markdown blockquote {
+    padding: 0 1em;
+    color: var(--muted);
+    border-left: 0.25em solid var(--line);
+  }
+  .markdown code {
+    padding: 0.2em 0.4em;
+    font-family: var(--font-mono);
+    font-size: 85%;
+    background: var(--inset);
+    border-radius: 6px;
+  }
+  .markdown pre {
+    padding: 1rem;
+    overflow: auto;
+    font-size: 85%;
+    line-height: 1.45;
+    background: var(--subtle);
+    border: 1px solid var(--line-muted);
+    border-radius: 6px;
+  }
+  .markdown pre code {
+    padding: 0;
+    font-size: 100%;
+    background: transparent;
+  }
+  .markdown table {
+    display: block;
+    width: max-content;
+    max-width: 100%;
+    overflow: auto;
+    border-collapse: collapse;
+  }
+  .markdown :where(th, td) {
+    padding: 6px 13px;
+    border: 1px solid var(--line);
+  }
+  .markdown th {
+    font-weight: 600;
+    background: var(--subtle);
+  }
+  .markdown tr:nth-child(2n) td {
+    background: color-mix(in srgb, var(--subtle) 60%, transparent);
+  }
+  .markdown hr {
+    height: 0.25em;
+    margin: 1.5rem 0;
+    background: var(--line-muted);
+    border: 0;
+  }
+  .markdown img {
+    max-width: 100%;
+  }
+}

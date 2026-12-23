@@ -1,0 +1,24 @@
+{
+  "name": "@tayyar/runner",
+  "version": "0.1.0",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "description": "CI runner (ADR-060 §4-6): leases jobs from the internal API and runs them in throwaway containers through the Docker Engine API. No business rules, no git, no shell.",
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "start": "node dist/main.js",
+    "lint": "tsc -p tsconfig.json --noEmit",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "test:docker": "TAYYAR_DOCKER_TESTS=1 vitest run src/docker.int.spec.ts"
+  },
+  "dependencies": {
+    "@tayyar/shared": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^6.0.2",
+    "vitest": "^4.1.2"
+  }
+}

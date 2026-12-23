@@ -1,0 +1,39 @@
+# Contributing
+
+Thank you for looking at Tayyar. The project is young and maintained in spare time, so small, focused contributions are the easiest to review.
+
+## Before you write code
+
+- For anything larger than a bug fix, open an issue first and describe what you want to change and why.
+- `docs/` is the binding specification. A change that contradicts the architecture documents needs a new architecture decision record (`docs/decisions/ARCHITECTURE_DECISION_RECORDS.md`) in the same pull request.
+- The interface and most documents are currently in Turkish. English issues and pull requests are welcome.
+
+## Setting up
+
+See the [development guide](docs/development/DEVELOPMENT.md).
+
+## Rules the checks enforce
+
+- Never run `git` or any other process through a shell: no `exec`, `execSync` or `shell: true`. Use the `GitRunner`.
+- No `$queryRawUnsafe` / `$executeRawUnsafe`.
+- No secrets in the repository, in logs or in audit metadata.
+- No external telemetry packages; no new dependency without a reason.
+- No inline `style={{}}` in the web app (the CSP forbids it).
+
+## Before you open a pull request
+
+```bash
+pnpm lint && pnpm typecheck && pnpm test && pnpm test:e2e
+```
+
+The end-to-end tests need Docker (PostgreSQL) and a local `git`. Add tests for what you change; report failures as failures.
+
+Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/).
+
+## License
+
+By contributing you agree that your contribution is licensed under the [GNU Affero General Public License, version 3](LICENSE).
+
+## Security problems
+
+Do not open a public issue; see [SECURITY.md](SECURITY.md).

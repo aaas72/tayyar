@@ -1,0 +1,1676 @@
+// Prisma schema. Connection settings live in prisma.config.ts.
+// Design: docs/architecture/DATABASE_DESIGN.md (§1 conventions, §2.1, §2.2, §6, §6b).
+// CHECK constraints, grants and triggers that Prisma cannot express are added
+// by hand in the migration SQL.
+
+generator client {
+  provider     = "prisma-client"
+  output       = "../src/generated/prisma"
+  moduleFormat = "esm"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// --- Enums -------------------------------------------------------------------
+
+enum SystemRole {
+  ADMIN
+  AUDITOR
+  PROJECT_MANAGER
+  USER
+}
+
+enum UserStatus {
+  ACTIVE
+  SUSPENDED
+  DEACTIVATED
+}
+
+enum NamespaceKind {
+  USER
+  PROJECT
+}
+
+enum SessionState {
+  MFA_PENDING
+  MFA_ENROLLMENT
+  ACTIVE
+}
+
+enum MfaType {
+  TOTP
+}
+
+enum ResetTokenPurpose {
+  ACTIVATION
+  RESET
+}
+
+/// Project role (SECURITY_ARCHITECTURE §4, ADR-016): OWNER > MAINTAINER > DEVELOPER > REPORTER
+enum ProjectRole {
+  OWNER
+  MAINTAINER
+  DEVELOPER
+  REPORTER
+}
+
+/// Repository collaborator role; never OWNER (the personal owner is namespaces.user_id)
+enum CollaboratorRole {
+  MAINTAINER
+  DEVELOPER
+  REPORTER
+}
+
+enum PullRequestState {
+  OPEN
+  CLOSED
+  MERGED
+}
+
+enum ReviewState {
+  APPROVED
+  CHANGES_REQUESTED
+  COMMENTED
+  DISMISSED
+}
+
+enum DiffSide {
+  OLD
+  NEW
+}
+
+/// NULL on a merged PR = merged by a direct push to the target (ADR-042 §4)
+/// Runs, jobs and steps (ADR-060 §3). SKIPPED: steps after a failed one.
+enum CiState {
+  QUEUED
+  RUNNING
+  SUCCESS
+  FAILURE
+  ERROR
+  CANCELLED
+  SKIPPED
+}
+
+/// Repository templates (ADR-065 §1): who may create repositories from it. NULL = not a template.
+enum TemplateScope {
+  MEMBERS
+  EVERYONE
+}
+
+enum CiEvent {
+  PUSH
+  PULL_REQUEST
+  RERUN
+}
+
+enum CommitStatusState {
+  PENDING
+  SUCCESS
+  FAILURE
+  ERROR
+}
+
+enum IssueState {
+  OPEN
+  CLOSED
+}
+
+enum IssueCloseReason {
+  COMPLETED
+  NOT_PLANNED
+}
+
+enum MergeMethod {
+  MERGE
+  SQUASH
+}
+
+enum AuditActorType {
+  USER
+  SYSTEM
+  TOKEN
+  SSH_KEY
+}
+
+// --- Identity ------------------------------------------------------------------
+
+model User {
+  id                 String     @id @default(uuid(7)) @db.Uuid
+  /// 3-32 chars, ^[a-z0-9][a-z0-9-]{1,30}[a-z0-9]$, no "--" (CHECK in SQL)
+  username           String     @unique
+  /// stored lower-case (CHECK in SQL)
+  email              String     @unique
+  displayName        String     @map("display_name")
+  /// Argon2id PHC string; NULL until the user completes activation
+  passwordHash       String?    @map("password_hash")
+  systemRole         SystemRole @default(USER) @map("system_role")
+  status             UserStatus @default(ACTIVE)
+  passwordChangedAt  DateTime?  @map("password_changed_at") @db.Timestamptz(6)
+  lastLoginAt        DateTime?  @map("last_login_at") @db.Timestamptz(6)
+  failedLoginCount   Int        @default(0) @map("failed_login_count")
+  lockedUntil        DateTime?  @map("locked_until") @db.Timestamptz(6)
+  suspendedAt        DateTime?  @map("suspended_at") @db.Timestamptz(6)
+  /// NULL = first ADMIN created by the CLI
+  createdById        String?    @map("created_by_id") @db.Uuid
+  /// e-mail copies of notifications (ADR-048 §6); default on
+  emailNotifications Boolean    @default(true) @map("email_notifications")
+  /// e-mail for mentions too (ADR-070 §7)
+  emailMentions      Boolean    @default(true) @map("email_mentions")
+  /// interface language (ADR-084): tr | en (CHECK in SQL); NULL = the installation's default
+  locale             String?
+  createdAt          DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime   @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  createdBy          User?                 @relation("UserCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  createdUsers       User[]                @relation("UserCreatedBy")
+  namespace          Namespace?
+  sessions           Session[]
+  mfaFactor          MfaFactor?
+  recoveryCodes      RecoveryCode[]
+  personalTokens     PersonalAccessToken[]
+  deviceLinkCodes    DeviceLinkCode[]
+  deployTargets      DeployTarget[]
+  deployLinkCodes    DeployLinkCode[]
+  sshKeys            SshKey[]
+  resetTokens        PasswordResetToken[]  @relation("ResetTokenUser")
+  issuedResetTokens  PasswordResetToken[]  @relation("ResetTokenCreatedBy")
+  auditLogs          AuditLog[]
+  createdProjects    Project[]             @relation("ProjectCreatedBy")
+  projectMembers     ProjectMember[]       @relation("ProjectMemberUser")
+  grantedProjects    ProjectMember[]       @relation("ProjectMemberGrantedBy")
+  createdRepos       Repository[]          @relation("RepositoryCreatedBy")
+  repoMembers        RepositoryMember[]    @relation("RepositoryMemberUser")
+  grantedRepos       RepositoryMember[]    @relation("RepositoryMemberGrantedBy")
+  pullRequests       PullRequest[]         @relation("PullRequestAuthor")
+  mergedPulls        PullRequest[]         @relation("PullRequestMergedBy")
+  reviewRequests     PullRequestReviewer[] @relation("PullRequestReviewerUser")
+  requestedReviews   PullRequestReviewer[] @relation("PullRequestReviewerRequestedBy")
+  prComments         PrComment[]
+  pullRequestEvents  PullRequestEvent[]
+  notifications      Notification[]
+  protectionRules    ProtectedBranch[]
+  releases           Release[]
+  reviews            Review[]              @relation("ReviewReviewer")
+  dismissedReviews   Review[]              @relation("ReviewDismissedBy")
+  reviewComments     ReviewComment[]       @relation("ReviewCommentAuthor")
+  resolvedThreads    ReviewComment[]       @relation("ReviewCommentResolvedBy")
+  appliedSuggestions ReviewComment[]       @relation("ReviewCommentSuggestionAppliedBy")
+  maintenanceRuns    MaintenanceRun[]
+  emails             EmailOutbox[]
+  issues             Issue[]               @relation("IssueAuthor")
+  closedIssues       Issue[]               @relation("IssueClosedBy")
+  issueComments      IssueComment[]
+  issueEvents        IssueEvent[]
+  issueAssignments   IssueAssignee[]       @relation("IssueAssigneeUser")
+  assignedIssues     IssueAssignee[]       @relation("IssueAssigneeAssignedBy")
+  ciRuns             CiRun[]
+  ciSecrets          CiSecret[]
+  ciImages           CiAllowedImage[]
+  pagesAuthCodes     PagesAuthCode[]
+  pagesSessions      PagesSession[]
+
+  mentions Mention[]
+
+  securityAlertsDismissed SecurityAlert[]  @relation("SecurityAlertDismissedBy")
+  advisoryImports         AdvisorySource[]
+
+  @@map("users")
+}
+
+/// URL namespace shared by users and projects (ADR-025).
+model Namespace {
+  id        String        @id @default(uuid(7)) @db.Uuid
+  path      String        @unique
+  kind      NamespaceKind
+  userId    String?       @unique @map("user_id") @db.Uuid
+  /// kind = PROJECT (CHECK namespaces_owner_xor in SQL)
+  projectId String?       @unique @map("project_id") @db.Uuid
+  createdAt DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user         User?        @relation(fields: [userId], references: [id], onDelete: Restrict)
+  project      Project?     @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  repositories Repository[]
+
+  @@map("namespaces")
+}
+
+// --- Organisation and access (Phase 3, DATABASE_DESIGN §2.2, §6b) ----------------
+
+/// Team project; its URL slug is namespaces.path (ADR-025, ADR-038).
+model Project {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  /// 1-100 chars (CHECK in SQL)
+  name        String
+  /// <= 1000 chars (CHECK in SQL)
+  description String    @default("")
+  createdById String    @map("created_by_id") @db.Uuid
+  deletedAt   DateTime? @map("deleted_at") @db.Timestamptz(6)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  createdBy User            @relation("ProjectCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  namespace Namespace?
+  members   ProjectMember[]
+
+  @@map("projects")
+}
+
+model ProjectMember {
+  projectId   String      @map("project_id") @db.Uuid
+  userId      String      @map("user_id") @db.Uuid
+  role        ProjectRole
+  grantedById String      @map("granted_by_id") @db.Uuid
+  createdAt   DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime    @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user      User    @relation("ProjectMemberUser", fields: [userId], references: [id], onDelete: Restrict)
+  grantedBy User    @relation("ProjectMemberGrantedBy", fields: [grantedById], references: [id], onDelete: Restrict)
+
+  @@id([projectId, userId])
+  @@index([userId])
+  @@map("project_members")
+}
+
+/// Repository metadata. The bare repository on disk arrives in Phase 4 (ADR-038);
+/// its path is derived from id, never from the slug (ADR-014).
+model Repository {
+  id                String         @id @default(uuid(7)) @db.Uuid
+  namespaceId       String         @map("namespace_id") @db.Uuid
+  /// GIT_ENGINE_DESIGN §5 format, no ".git" suffix, no ".." (CHECK in SQL)
+  slug              String
+  /// = slug while active, NULL once soft-deleted: uniqueness without a partial index (§5)
+  activeSlug        String?        @map("active_slug")
+  description       String         @default("")
+  createdById       String         @map("created_by_id") @db.Uuid
+  defaultBranch     String         @default("main") @map("default_branch")
+  /// pull requests and issues share it (ADR-058 §2)
+  nextNumber        Int            @default(1) @map("next_number")
+  /// CI run numbers (ADR-060)
+  nextCiRunNumber   Int            @default(1) @map("next_ci_run_number")
+  sizeBytes         BigInt         @default(0) @map("size_bytes")
+  isArchived        Boolean        @default(false) @map("is_archived")
+  isEmpty           Boolean        @default(true) @map("is_empty")
+  /// push secret scanning (ADR-064 §4)
+  secretScanEnabled Boolean        @default(true) @map("secret_scan_enabled")
+  /// repository template (ADR-065 §1); EVERYONE only by a system ADMIN
+  templateScope     TemplateScope? @map("template_scope")
+  pushedAt          DateTime?      @map("pushed_at") @db.Timestamptz(6)
+  deletedAt         DateTime?      @map("deleted_at") @db.Timestamptz(6)
+  createdAt         DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  namespace         Namespace          @relation(fields: [namespaceId], references: [id], onDelete: Restrict)
+  createdBy         User               @relation("RepositoryCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  members           RepositoryMember[]
+  pullRequests      PullRequest[]
+  notifications     Notification[]
+  protectedBranches ProtectedBranch[]
+  releases          Release[]
+  issues            Issue[]
+  labels            Label[]
+  ciRuns            CiRun[]
+  ciSecrets         CiSecret[]
+  commitStatuses    CommitStatus[]
+  pagesSite         PagesSite?
+  codeSearch        CodeSearchRepo?
+  codeSearchFiles   CodeSearchFile[]
+
+  mentions Mention[]
+
+  dependencies   RepositoryDependency[]
+  dependencyScan DependencyScanRepo?
+  securityAlerts SecurityAlert[]
+  deployTargets   DeployTarget[]
+  deployLinkCodes DeployLinkCode[]
+
+  @@unique([namespaceId, activeSlug])
+  @@map("repositories")
+}
+
+model RepositoryMember {
+  repositoryId String           @map("repository_id") @db.Uuid
+  userId       String           @map("user_id") @db.Uuid
+  role         CollaboratorRole
+  grantedById  String           @map("granted_by_id") @db.Uuid
+  createdAt    DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  repository Repository @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+  user       User       @relation("RepositoryMemberUser", fields: [userId], references: [id], onDelete: Restrict)
+  grantedBy  User       @relation("RepositoryMemberGrantedBy", fields: [grantedById], references: [id], onDelete: Restrict)
+
+  @@id([repositoryId, userId])
+  @@index([userId])
+  @@map("repository_members")
+}
+
+/// "Once per day per session (or PAT) and repository" marker for the
+/// admin.repository.accessed audit event (SECURITY §4.1). No FKs: marks are
+/// pruned after 2 days by the cleanup job.
+model AdminAccessMark {
+  /// session id or PAT id
+  credentialId String   @map("credential_id") @db.Uuid
+  repositoryId String   @map("repository_id") @db.Uuid
+  /// UTC date
+  day          DateTime @db.Date
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@id([credentialId, repositoryId, day])
+  @@map("admin_access_marks")
+}
+
+model Session {
+  id                String       @id @default(uuid(7)) @db.Uuid
+  userId            String       @map("user_id") @db.Uuid
+  /// sha256(token); the token itself is only in the cookie
+  tokenHash         Bytes        @unique @map("token_hash")
+  state             SessionState
+  mfaFailedAttempts Int          @default(0) @map("mfa_failed_attempts")
+  ip                String?      @db.Inet
+  userAgent         String?      @map("user_agent")
+  createdAt         DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  lastSeenAt        DateTime     @default(now()) @map("last_seen_at") @db.Timestamptz(6)
+  idleExpiresAt     DateTime     @map("idle_expires_at") @db.Timestamptz(6)
+  absoluteExpiresAt DateTime     @map("absolute_expires_at") @db.Timestamptz(6)
+  revokedAt         DateTime?    @map("revoked_at") @db.Timestamptz(6)
+  revokedReason     String?      @map("revoked_reason")
+
+  user           User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  pagesAuthCodes PagesAuthCode[]
+  pagesSessions  PagesSession[]
+
+  @@index([userId])
+  @@index([absoluteExpiresAt])
+  @@map("sessions")
+}
+
+model MfaFactor {
+  id              String    @id @default(uuid(7)) @db.Uuid
+  userId          String    @unique @map("user_id") @db.Uuid
+  type            MfaType   @default(TOTP)
+  /// AES-256-GCM: iv (12) || ciphertext || tag (16)
+  secretEncrypted Bytes     @map("secret_encrypted")
+  keyId           String    @map("key_id")
+  lastUsedStep    BigInt?   @map("last_used_step")
+  /// NULL = enrollment started but not confirmed
+  confirmedAt     DateTime? @map("confirmed_at") @db.Timestamptz(6)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("mfa_factors")
+}
+
+model RecoveryCode {
+  id        String    @id @default(uuid(7)) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  codeHash  Bytes     @unique @map("code_hash")
+  usedAt    DateTime? @map("used_at") @db.Timestamptz(6)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("recovery_codes")
+}
+
+model PasswordResetToken {
+  id          String            @id @default(uuid(7)) @db.Uuid
+  userId      String            @map("user_id") @db.Uuid
+  tokenHash   Bytes             @unique @map("token_hash")
+  purpose     ResetTokenPurpose
+  /// ADMIN who issued it; NULL = CLI
+  createdById String?           @map("created_by_id") @db.Uuid
+  expiresAt   DateTime          @map("expires_at") @db.Timestamptz(6)
+  usedAt      DateTime?         @map("used_at") @db.Timestamptz(6)
+  revokedAt   DateTime?         @map("revoked_at") @db.Timestamptz(6)
+  createdAt   DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user      User  @relation("ResetTokenUser", fields: [userId], references: [id], onDelete: Cascade)
+  createdBy User? @relation("ResetTokenCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+
+  @@index([userId])
+  @@index([createdById])
+  @@index([expiresAt])
+  @@map("password_reset_tokens")
+}
+
+/// A server that deploys one branch of one repository (ADR-082). Its token
+/// (SHA-256 here) reads this repository over Git HTTPS and nothing else.
+model DeployTarget {
+  id              String    @id @default(uuid(7)) @db.Uuid
+  repositoryId    String    @map("repository_id") @db.Uuid
+  /// host name of the server, as its script reported it
+  name            String
+  branch          String
+  directory       String
+  /// one line run after an update; '' = none
+  command         String    @default("")
+  tokenPrefix     String    @map("token_prefix")
+  tokenHash       Bytes     @unique @map("token_hash")
+  createdById     String?   @map("created_by_id") @db.Uuid
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  revokedAt       DateTime? @map("revoked_at") @db.Timestamptz(6)
+  lastSeenAt      DateTime? @map("last_seen_at") @db.Timestamptz(6)
+  lastDeployedAt  DateTime? @map("last_deployed_at") @db.Timestamptz(6)
+  lastDeployedSha String?   @map("last_deployed_sha")
+  /// SUCCESS | FAILURE (CHECK in SQL)
+  lastStatus      String?   @map("last_status")
+  /// fetch_failed | checkout_failed | command_failed (CHECK in SQL)
+  lastFailure     String?   @map("last_failure")
+
+  repository Repository @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+  createdBy  User?      @relation(fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([repositoryId])
+  @@map("deploy_targets")
+}
+
+/// One-time code of "Sunucu bağla" (ADR-082): exchanged once for a deploy token.
+model DeployLinkCode {
+  id           String    @id @default(uuid(7)) @db.Uuid
+  repositoryId String    @map("repository_id") @db.Uuid
+  createdById  String    @map("created_by_id") @db.Uuid
+  codeHash     Bytes     @unique @map("code_hash")
+  branch       String
+  directory    String
+  command      String    @default("")
+  expiresAt    DateTime  @map("expires_at") @db.Timestamptz(6)
+  usedAt       DateTime? @map("used_at") @db.Timestamptz(6)
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  repository Repository @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+  createdBy  User       @relation(fields: [createdById], references: [id], onDelete: Cascade)
+
+  @@index([repositoryId])
+  @@index([expiresAt])
+  @@map("deploy_link_codes")
+}
+
+/// One-time code of "Bilgisayarını bağla" (ADR-080): exchanged once for a PAT.
+/// Only the SHA-256 of the code is stored.
+model DeviceLinkCode {
+  id        String    @id @default(uuid(7)) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  codeHash  Bytes     @unique @map("code_hash")
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz(6)
+  usedAt    DateTime? @map("used_at") @db.Timestamptz(6)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("device_link_codes")
+}
+
+model PersonalAccessToken {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  userId      String    @map("user_id") @db.Uuid
+  name        String
+  tokenPrefix String    @map("token_prefix")
+  tokenHash   Bytes     @unique @map("token_hash")
+  scopes      String[]
+  expiresAt   DateTime  @map("expires_at") @db.Timestamptz(6)
+  lastUsedAt  DateTime? @map("last_used_at") @db.Timestamptz(6)
+  lastUsedIp  String?   @map("last_used_ip") @db.Inet
+  revokedAt   DateTime? @map("revoked_at") @db.Timestamptz(6)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("personal_access_tokens")
+}
+
+// --- Audit -----------------------------------------------------------------------
+
+/// Append-only: tayyar_app has INSERT/SELECT only and triggers reject
+/// UPDATE/DELETE/TRUNCATE (migration SQL). No FKs on targets (DATABASE_DESIGN §3).
+/// SSH public keys for Git over SSH (Phase 5, ADR-040). The fingerprint is
+/// globally unique: one key belongs to one account.
+model SshKey {
+  id                String    @id @default(uuid(7)) @db.Uuid
+  userId            String    @map("user_id") @db.Uuid
+  title             String
+  /// "SHA256:" + unpadded base64, as `ssh-keygen -l` prints it (CHECK in SQL)
+  fingerprintSha256 String    @unique @map("fingerprint_sha256")
+  /// "<type> <base64>", without the comment
+  publicKey         String    @map("public_key")
+  keyType           String    @map("key_type")
+  /// RSA modulus / ECDSA curve size; NULL for Ed25519
+  bits              Int?
+  lastUsedAt        DateTime? @map("last_used_at") @db.Timestamptz(6)
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("ssh_keys")
+}
+
+// --- Pull requests (Phase 6, ADR-042) -----------------------------------------
+
+/// Same-repository branch pull request. `number` comes from
+/// repositories.next_number in the same transaction (DATABASE_DESIGN §3).
+model PullRequest {
+  id               String           @id @default(uuid(7)) @db.Uuid
+  repositoryId     String           @map("repository_id") @db.Uuid
+  number           Int
+  /// 1-256 chars (CHECK in SQL)
+  title            String
+  /// Markdown, <= 65536 chars (CHECK in SQL)
+  body             String           @default("")
+  authorId         String           @map("author_id") @db.Uuid
+  sourceBranch     String           @map("source_branch")
+  targetBranch     String           @map("target_branch")
+  /// = source_branch while OPEN, NULL otherwise: one open PR per source and
+  /// target without a partial index (DATABASE_DESIGN §5)
+  openSourceBranch String?          @map("open_source_branch")
+  /// last known source commit; refs/pull/<number>/head points here
+  headSha          String           @map("head_sha")
+  /// merge base of head and target when head_sha was recorded
+  baseSha          String           @map("base_sha")
+  state            PullRequestState @default(OPEN)
+  isDraft          Boolean          @default(false) @map("is_draft")
+  mergeMethod      MergeMethod?     @map("merge_method")
+  mergeCommitSha   String?          @map("merge_commit_sha")
+  mergedById       String?          @map("merged_by_id") @db.Uuid
+  mergedAt         DateTime?        @map("merged_at") @db.Timestamptz(6)
+  closedAt         DateTime?        @map("closed_at") @db.Timestamptz(6)
+  createdAt        DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  repository     Repository             @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+  author         User                   @relation("PullRequestAuthor", fields: [authorId], references: [id], onDelete: Restrict)
+  mergedBy       User?                  @relation("PullRequestMergedBy", fields: [mergedById], references: [id], onDelete: Restrict)
+  reviewers      PullRequestReviewer[]
+  comments       PrComment[]
+  events         PullRequestEvent[]
+  notifications  Notification[]
+  reviews        Review[]
+  reviewComments ReviewComment[]
+  issueLinks     PullRequestIssueLink[]
+  ciRuns         CiRun[]
+  pagesPreview   PagesPreview?
+
+  mentions Mention[]
+
+  @@unique([repositoryId, number])
+  @@unique([repositoryId, openSourceBranch, targetBranch])
+  @@index([repositoryId, state, updatedAt(sort: Desc)])
+  @@index([authorId])
+  @@index([mergedById])
+  @@map("pull_requests")
+}
+
+model PullRequestReviewer {
+  pullRequestId String   @map("pull_request_id") @db.Uuid
+  userId        String   @map("user_id") @db.Uuid
+  /// must approve before merge (ADR-043 §8)
+  isRequired    Boolean  @default(false) @map("is_required")
+  /// asked as a code owner (ADR-073 §5)
+  isCodeOwner   Boolean  @default(false) @map("is_code_owner")
+  requestedById String   @map("requested_by_id") @db.Uuid
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  pullRequest PullRequest @relation(fields: [pullRequestId], references: [id], onDelete: Cascade)
+  user        User        @relation("PullRequestReviewerUser", fields: [userId], references: [id], onDelete: Restrict)
+  requestedBy User        @relation("PullRequestReviewerRequestedBy", fields: [requestedById], references: [id], onDelete: Restrict)
+
+  @@id([pullRequestId, userId])
+  @@index([userId])
+  @@index([requestedById])
+  @@map("pull_request_reviewers")
+}
+
+/// Branch protection rule (ADR-043 §1-3). Every rule matching a branch
+/// applies; the strictest value of each field wins.
+model ProtectedBranch {
+  id                      String   @id @default(uuid(7)) @db.Uuid
+  repositoryId            String   @map("repository_id") @db.Uuid
+  /// branch name with * (no /) and ** (any) wildcards, 1-255 chars (CHECK)
+  pattern                 String
+  requirePullRequest      Boolean  @default(true) @map("require_pull_request")
+  /// 0-10 (CHECK)
+  requiredApprovals       Int      @default(1) @map("required_approvals")
+  dismissStaleApprovals   Boolean  @default(true) @map("dismiss_stale_approvals")
+  blockOnChangesRequested Boolean  @default(true) @map("block_on_changes_requested")
+  allowForcePush          Boolean  @default(false) @map("allow_force_push")
+  allowDeletion           Boolean  @default(false) @map("allow_deletion")
+  /// DEVELOPER | MAINTAINER | OWNER (CHECK)
+  pushMinRole             String   @default("MAINTAINER") @map("push_min_role")
+  /// DEVELOPER | MAINTAINER | OWNER (CHECK)
+  mergeMinRole            String   @default("DEVELOPER") @map("merge_min_role")
+  /// commit status contexts that must be SUCCESS on the head to merge, <= 20 (ADR-060 §10)
+  requiredStatusChecks    String[] @default([]) @map("required_status_checks")
+  /// each changed file needs one of its code owners' approval (ADR-073 §6)
+  requireCodeOwnerReview  Boolean  @default(false) @map("require_code_owner_review")
+  createdById             String   @map("created_by_id") @db.Uuid
+  createdAt               DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt               DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  repository Repository @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+  createdBy  User       @relation(fields: [createdById], references: [id], onDelete: Restrict)
+
+  @@unique([repositoryId, pattern])
+  @@index([createdById])
+  @@map("protected_branches")
+}
+
+/// Review of a pull request (ADR-043 §6-7). A user's effective verdict is
+/// their latest review that is not COMMENTED.
+model Review {
+  id            String      @id @default(uuid(7)) @db.Uuid
+  pullRequestId String      @map("pull_request_id") @db.Uuid
+  reviewerId    String      @map("reviewer_id") @db.Uuid
+  state         ReviewState
+  /// head the review was made on
+  commitSha     String      @map("commit_sha")
+  /// Markdown, <= 65536 chars (CHECK)
+  body          String      @default("")
+  /// NULL with dismissed_at set = dismissed by the system (stale approval)
+  dismissedById String?     @map("dismissed_by_id") @db.Uuid
+  dismissReason String?     @map("dismiss_reason")
+  dismissedAt   DateTime?   @map("dismissed_at") @db.Timestamptz(6)
+  submittedAt   DateTime    @default(now()) @map("submitted_at") @db.Timestamptz(6)
+
+  pullRequest PullRequest     @relation(fields: [pullRequestId], references: [id], onDelete: Cascade)
+  reviewer    User            @relation("ReviewReviewer", fields: [reviewerId], references: [id], onDelete: Restrict)
+  dismissedBy User?           @relation("ReviewDismissedBy", fields: [dismissedById], references: [id], onDelete: Restrict)
+  comments    ReviewComment[]
+
+  mentions Mention[]
+
+  @@index([pullRequestId, reviewerId, submittedAt])
+  @@index([reviewerId])
+  @@index([dismissedById])
+  @@map("reviews")
+}
+
+/// Line comment (ADR-043 §10-11), anchored to commit, merge base, path,
+/// side and line; the current position is computed on read.
+model ReviewComment {
+  id                         String    @id @default(uuid(7)) @db.Uuid
+  reviewId                   String    @map("review_id") @db.Uuid
+  pullRequestId              String    @map("pull_request_id") @db.Uuid
+  authorId                   String    @map("author_id") @db.Uuid
+  /// root comment of the thread; replies are one level deep
+  inReplyToId                String?   @map("in_reply_to_id") @db.Uuid
+  path                       String
+  side                       DiffSide
+  /// first line of a range (ADR-072 §1); NULL = one line; root comments only (CHECK)
+  startLine                  Int?      @map("start_line")
+  line                       Int
+  commitSha                  String    @map("commit_sha")
+  baseSha                    String    @map("base_sha")
+  /// up to 4 diff lines ending at the commented line
+  diffHunk                   String    @default("") @map("diff_hunk")
+  body                       String
+  /// root comments only (CHECK)
+  resolvedAt                 DateTime? @map("resolved_at") @db.Timestamptz(6)
+  resolvedById               String?   @map("resolved_by_id") @db.Uuid
+  editedAt                   DateTime? @map("edited_at") @db.Timestamptz(6)
+  deletedAt                  DateTime? @map("deleted_at") @db.Timestamptz(6)
+  createdAt                  DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  /// the suggestion in body was applied (ADR-072 §7): all three or none (CHECK)
+  suggestionAppliedCommitSha String?   @map("suggestion_applied_commit_sha")
+  suggestionAppliedById      String?   @map("suggestion_applied_by_id") @db.Uuid
+  suggestionAppliedAt        DateTime? @map("suggestion_applied_at") @db.Timestamptz(6)
+
+  review              Review          @relation(fields: [reviewId], references: [id], onDelete: Cascade)
+  pullRequest         PullRequest     @relation(fields: [pullRequestId], references: [id], onDelete: Cascade)
+  author              User            @relation("ReviewCommentAuthor", fields: [authorId], references: [id], onDelete: Restrict)
+  resolvedBy          User?           @relation("ReviewCommentResolvedBy", fields: [resolvedById], references: [id], onDelete: Restrict)
+  suggestionAppliedBy User?           @relation("ReviewCommentSuggestionAppliedBy", fields: [suggestionAppliedById], references: [id], onDelete: Restrict)
+  inReplyTo           ReviewComment?  @relation("ReviewCommentThread", fields: [inReplyToId], references: [id], onDelete: SetNull)
+  replies             ReviewComment[] @relation("ReviewCommentThread")
+
+  mentions Mention[]
+
+  @@index([pullRequestId, createdAt])
+  @@index([reviewId])
+  @@index([authorId])
+  @@index([inReplyToId])
+  @@index([resolvedById])
+  @@index([suggestionAppliedById])
+  @@map("review_comments")
+}
+
+/// Conversation comment. Deleting is soft: deleted_at is set and the body
+/// emptied (CHECK in SQL), the row keeps the timeline order.
+model PrComment {
+  id            String    @id @default(uuid(7)) @db.Uuid
+  pullRequestId String    @map("pull_request_id") @db.Uuid
+  authorId      String    @map("author_id") @db.Uuid
+  body          String
+  editedAt      DateTime? @map("edited_at") @db.Timestamptz(6)
+  deletedAt     DateTime? @map("deleted_at") @db.Timestamptz(6)
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  pullRequest PullRequest @relation(fields: [pullRequestId], references: [id], onDelete: Cascade)
+  author      User        @relation(fields: [authorId], references: [id], onDelete: Restrict)
+
+  mentions Mention[]
+
+  @@index([pullRequestId, createdAt])
+  @@index([authorId])
+  @@map("pr_comments")
+}
+
+/// Timeline of a pull request (ADR-042 §5); not a replacement for audit_logs.
+model PullRequestEvent {
+  id            String   @id @default(uuid(7)) @db.Uuid
+  pullRequestId String   @map("pull_request_id") @db.Uuid
+  /// NULL = system
+  actorId       String?  @map("actor_id") @db.Uuid
+  /// fixed list (CHECK in SQL)
+  type          String
+  /// old/new SHA, force flag, reviewer, old/new title; never secrets
+  metadata      Json     @default("{}")
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  pullRequest PullRequest @relation(fields: [pullRequestId], references: [id], onDelete: Cascade)
+  actor       User?       @relation(fields: [actorId], references: [id], onDelete: Restrict)
+
+  @@index([pullRequestId, createdAt])
+  @@index([actorId])
+  @@map("pull_request_events")
+}
+
+/// In-app notification (ADR-042 §11). repository_id lets the list drop
+/// notifications for repositories the user can no longer read.
+model Notification {
+  id            String    @id @default(uuid(7)) @db.Uuid
+  userId        String    @map("user_id") @db.Uuid
+  /// fixed list (CHECK in SQL)
+  type          String
+  repositoryId  String?   @map("repository_id") @db.Uuid
+  pullRequestId String?   @map("pull_request_id") @db.Uuid
+  issueId       String?   @map("issue_id") @db.Uuid
+  ciRunId       String?   @map("ci_run_id") @db.Uuid
+  /// PR or issue number and title, actor username: no secrets
+  payload       Json      @default("{}")
+  readAt        DateTime? @map("read_at") @db.Timestamptz(6)
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  repository  Repository?  @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+  pullRequest PullRequest? @relation(fields: [pullRequestId], references: [id], onDelete: Cascade)
+  issue       Issue?       @relation(fields: [issueId], references: [id], onDelete: Cascade)
+  ciRun       CiRun?       @relation(fields: [ciRunId], references: [id], onDelete: Cascade)
+
+  @@index([userId, readAt, createdAt(sort: Desc)])
+  @@index([readAt])
+  @@index([repositoryId])
+  @@index([pullRequestId])
+  @@index([issueId])
+  @@index([ciRunId])
+  @@map("notifications")
+}
+
+model AuditLog {
+  seq           BigInt         @id @default(autoincrement())
+  id            String         @unique @default(uuid(7)) @db.Uuid
+  occurredAt    DateTime       @default(now()) @map("occurred_at") @db.Timestamptz(6)
+  actorId       String?        @map("actor_id") @db.Uuid
+  actorUsername String?        @map("actor_username")
+  actorType     AuditActorType @map("actor_type")
+  adminOverride Boolean        @default(false) @map("admin_override")
+  action        String
+  targetType    String?        @map("target_type")
+  targetId      String?        @map("target_id") @db.Uuid
+  namespaceId   String?        @map("namespace_id") @db.Uuid
+  repositoryId  String?        @map("repository_id") @db.Uuid
+  ip            String?        @db.Inet
+  userAgent     String?        @map("user_agent")
+  requestId     String?        @map("request_id")
+  /// never contains passwords, tokens, cookies, TOTP codes or file content
+  metadata      Json           @default("{}")
+  chainHash     Bytes?         @map("chain_hash")
+  sealedAt      DateTime?      @map("sealed_at") @db.Timestamptz(6)
+
+  actor User? @relation(fields: [actorId], references: [id], onDelete: Restrict)
+
+  @@index([occurredAt])
+  @@index([actorId, occurredAt])
+  @@index([action, occurredAt])
+  @@map("audit_logs")
+}
+
+/// Release of a repository (ADR-044 §4-6). One per tag; a draft's tag may
+/// not exist yet (created on publishing at target_sha).
+model Release {
+  id           String    @id @default(uuid(7)) @db.Uuid
+  repositoryId String    @map("repository_id") @db.Uuid
+  /// v + SemVer 2.0.0, at most 255 chars (CHECK)
+  tagName      String    @map("tag_name")
+  /// commit the release points to (the tag's once it exists)
+  targetSha    String    @map("target_sha")
+  /// 1-256 chars (CHECK)
+  title        String
+  /// Markdown, at most 65 536 chars (CHECK)
+  notes        String    @default("")
+  isPrerelease Boolean   @default(false) @map("is_prerelease")
+  isDraft      Boolean   @default(true) @map("is_draft")
+  authorId     String    @map("author_id") @db.Uuid
+  /// set exactly when the release is published (CHECK)
+  publishedAt  DateTime? @map("published_at") @db.Timestamptz(6)
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  repository Repository @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+  author     User       @relation(fields: [authorId], references: [id], onDelete: Restrict)
+
+  @@unique([repositoryId, tagName])
+  @@index([repositoryId, publishedAt])
+  @@index([authorId])
+  @@map("releases")
+}
+
+/// Backup, restore, reconciliation and audit verification runs (ADR-049,
+/// ADR-050). The summary holds counts, findings and file names: no secrets.
+model MaintenanceRun {
+  id            String    @id @default(uuid(7)) @db.Uuid
+  /// backup | restore | reconcile | audit_verify | repo_maintenance | repo_fsck (CHECK in SQL)
+  kind          String
+  /// RUNNING | SUCCEEDED | FAILED (CHECK in SQL)
+  status        String
+  startedAt     DateTime  @default(now()) @map("started_at") @db.Timestamptz(6)
+  finishedAt    DateTime? @map("finished_at") @db.Timestamptz(6)
+  /// null when started by the scheduler or a command
+  triggeredById String?   @map("triggered_by_id") @db.Uuid
+  summary       Json      @default("{}")
+
+  triggeredBy User? @relation(fields: [triggeredById], references: [id], onDelete: SetNull)
+
+  @@index([kind, startedAt(sort: Desc)])
+  @@map("maintenance_runs")
+}
+
+/// Horizon of the audit sealer (ADR-049 §3): rows up to horizon_seq are final
+/// once every transaction older than horizon_xid has ended. One row; written
+/// only by audit_seal() (tayyar_app has no grant).
+/// Built-in alerts (Phase 10, ADR-056 §7): one row per episode; at most one
+/// open row per kind (partial unique index in SQL).
+model SystemAlert {
+  id             String    @id @default(uuid(7)) @db.Uuid
+  /// storage | write_freeze | backup | audit_chain | email_failed | reconcile (CHECK in SQL)
+  kind           String
+  /// warning | critical (CHECK in SQL)
+  severity       String
+  openedAt       DateTime  @map("opened_at") @db.Timestamptz(6)
+  resolvedAt     DateTime? @map("resolved_at") @db.Timestamptz(6)
+  /// last e-mail to the ADMINs (opened, escalated, 24 h reminder)
+  lastNotifiedAt DateTime  @map("last_notified_at") @db.Timestamptz(6)
+  /// numbers only (percent, counts, times), no free text
+  details        Json      @default("{}")
+
+  @@index([openedAt(sort: Desc)])
+  @@map("system_alerts")
+}
+
+model AuditSealState {
+  id         Int    @id
+  horizonSeq BigInt @map("horizon_seq")
+  horizonXid BigInt @map("horizon_xid")
+
+  @@map("audit_seal_state")
+}
+
+/// Outgoing e-mail (ADR-048 §3). Written in the business transaction, sent by
+/// the sender job. After sending, payload and secret are cleared; the row
+/// (recipient, template, status) is kept 30 days.
+model EmailOutbox {
+  id            String    @id @default(uuid(7)) @db.Uuid
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  /// fixed template name (CHECK-free: the sender refuses unknown ones)
+  template      String
+  recipientId   String?   @map("recipient_id") @db.Uuid
+  toAddress     String    @map("to_address")
+  /// template values (no secrets); null once sent
+  payload       Json?
+  /// AES-256-GCM, e.g. a reset token; null once sent
+  secret        Bytes?
+  /// PENDING | SENT | FAILED (CHECK in SQL)
+  status        String    @default("PENDING")
+  attempts      Int       @default(0)
+  nextAttemptAt DateTime  @default(now()) @map("next_attempt_at") @db.Timestamptz(6)
+  /// short error code of the last attempt, never message text from the server
+  lastError     String?   @map("last_error")
+  sentAt        DateTime? @map("sent_at") @db.Timestamptz(6)
+
+  recipient User? @relation(fields: [recipientId], references: [id], onDelete: SetNull)
+
+  @@index([status, nextAttemptAt])
+  @@index([createdAt])
+  @@index([recipientId, template, createdAt(sort: Desc)])
+  @@map("email_outbox")
+}
+
+// --- Issues (Phase 11, ADR-058) ------------------------------------------------
+
+/// Number shared with pull requests: repositories.next_number in the same
+/// transaction. CHECKs (title 1-256, body <= 65536, closed fields) in SQL.
+model Issue {
+  id           String            @id @default(uuid(7)) @db.Uuid
+  repositoryId String            @map("repository_id") @db.Uuid
+  number       Int
+  title        String
+  /// Markdown
+  body         String            @default("")
+  authorId     String            @map("author_id") @db.Uuid
+  state        IssueState        @default(OPEN)
+  /// set exactly while CLOSED
+  closeReason  IssueCloseReason? @map("close_reason")
+  closedById   String?           @map("closed_by_id") @db.Uuid
+  closedAt     DateTime?         @map("closed_at") @db.Timestamptz(6)
+  /// visible (not deleted) comments, for sorting the list
+  commentCount Int               @default(0) @map("comment_count")
+  createdAt    DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  repository    Repository             @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+  author        User                   @relation("IssueAuthor", fields: [authorId], references: [id], onDelete: Restrict)
+  closedBy      User?                  @relation("IssueClosedBy", fields: [closedById], references: [id], onDelete: Restrict)
+  comments      IssueComment[]
+  events        IssueEvent[]
+  labels        IssueLabel[]
+  assignees     IssueAssignee[]
+  pullLinks     PullRequestIssueLink[]
+  notifications Notification[]
+
+  mentions Mention[]
+
+  @@unique([repositoryId, number])
+  @@index([repositoryId, state, number(sort: Desc)])
+  @@index([repositoryId, updatedAt(sort: Desc)])
+  @@index([authorId])
+  @@index([closedById])
+  @@map("issues")
+}
+
+model IssueComment {
+  id        String    @id @default(uuid(7)) @db.Uuid
+  issueId   String    @map("issue_id") @db.Uuid
+  authorId  String    @map("author_id") @db.Uuid
+  /// Markdown; '' once deleted (CHECK in SQL)
+  body      String
+  editedAt  DateTime? @map("edited_at") @db.Timestamptz(6)
+  deletedAt DateTime? @map("deleted_at") @db.Timestamptz(6)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  issue  Issue @relation(fields: [issueId], references: [id], onDelete: Cascade)
+  author User  @relation(fields: [authorId], references: [id], onDelete: Restrict)
+
+  mentions Mention[]
+
+  @@index([issueId, createdAt])
+  @@index([authorId])
+  @@map("issue_comments")
+}
+
+/// Timeline of an issue (ADR-058 §7); not a replacement for audit_logs.
+model IssueEvent {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  issueId   String   @map("issue_id") @db.Uuid
+  /// NULL = the system (e.g. closed by a pull request merged by a push)
+  actorId   String?  @map("actor_id") @db.Uuid
+  /// fixed list (CHECK in SQL)
+  type      String
+  /// label name, old/new title, pull request number, close reason: no secrets
+  metadata  Json     @default("{}")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  issue Issue @relation(fields: [issueId], references: [id], onDelete: Cascade)
+  actor User? @relation(fields: [actorId], references: [id], onDelete: Restrict)
+
+  @@index([issueId, createdAt])
+  @@index([actorId])
+  @@map("issue_events")
+}
+
+/// Repository labels; name unique per repository ignoring case (index in SQL).
+model Label {
+  id           String   @id @default(uuid(7)) @db.Uuid
+  repositoryId String   @map("repository_id") @db.Uuid
+  name         String
+  /// #rrggbb, lower case
+  color        String
+  description  String   @default("")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  repository Repository   @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+  issues     IssueLabel[]
+
+  @@index([repositoryId])
+  @@map("labels")
+}
+
+model IssueLabel {
+  issueId   String   @map("issue_id") @db.Uuid
+  labelId   String   @map("label_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  issue Issue @relation(fields: [issueId], references: [id], onDelete: Cascade)
+  label Label @relation(fields: [labelId], references: [id], onDelete: Cascade)
+
+  @@id([issueId, labelId])
+  @@index([labelId])
+  @@map("issue_labels")
+}
+
+model IssueAssignee {
+  issueId      String   @map("issue_id") @db.Uuid
+  userId       String   @map("user_id") @db.Uuid
+  assignedById String   @map("assigned_by_id") @db.Uuid
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  issue      Issue @relation(fields: [issueId], references: [id], onDelete: Cascade)
+  user       User  @relation("IssueAssigneeUser", fields: [userId], references: [id], onDelete: Restrict)
+  assignedBy User  @relation("IssueAssigneeAssignedBy", fields: [assignedById], references: [id], onDelete: Restrict)
+
+  @@id([issueId, userId])
+  @@index([userId])
+  @@index([assignedById])
+  @@map("issue_assignees")
+}
+
+/// "closes #N" in a pull request description (ADR-058 §6); rewritten on every save.
+model PullRequestIssueLink {
+  pullRequestId String @map("pull_request_id") @db.Uuid
+  issueId       String @map("issue_id") @db.Uuid
+
+  pullRequest PullRequest @relation(fields: [pullRequestId], references: [id], onDelete: Cascade)
+  issue       Issue       @relation(fields: [issueId], references: [id], onDelete: Cascade)
+
+  @@id([pullRequestId, issueId])
+  @@index([issueId])
+  @@map("pull_request_issue_links")
+}
+
+// --- CI (Phase 12, ADR-060) ----------------------------------------------------
+
+/// One commit, one run (§3). Number per repository (next_ci_run_number).
+model CiRun {
+  id            String    @id @default(uuid(7)) @db.Uuid
+  repositoryId  String    @map("repository_id") @db.Uuid
+  number        Int
+  /// full commit id, 40 or 64 hex (CHECK)
+  sha           String
+  /// branch name without refs/heads/
+  branch        String
+  /// commit subject when the run was created (the commit may later be gone)
+  title         String    @default("")
+  event         CiEvent
+  pullRequestId String?   @map("pull_request_id") @db.Uuid
+  /// pusher, PR author or who asked for the re-run
+  triggeredById String    @map("triggered_by_id") @db.Uuid
+  state         CiState   @default(QUEUED)
+  /// `.tayyar/ci.yml` problem as a code (ADR-084; older rows: a Turkish sentence); the run has no jobs then
+  configError   String?   @map("config_error")
+  /// the code's values (line, path, key…), worded by the web
+  configErrorParams Json? @map("config_error_params")
+  rerunOfId     String?   @map("rerun_of_id") @db.Uuid
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  startedAt     DateTime? @map("started_at") @db.Timestamptz(6)
+  finishedAt    DateTime? @map("finished_at") @db.Timestamptz(6)
+
+  repository    Repository     @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+  pullRequest   PullRequest?   @relation(fields: [pullRequestId], references: [id], onDelete: SetNull)
+  triggeredBy   User           @relation(fields: [triggeredById], references: [id], onDelete: Restrict)
+  rerunOf       CiRun?         @relation("CiRunRerun", fields: [rerunOfId], references: [id], onDelete: SetNull)
+  reruns        CiRun[]        @relation("CiRunRerun")
+  jobs          CiJob[]
+  notifications Notification[]
+
+  @@unique([repositoryId, number])
+  @@index([repositoryId, createdAt(sort: Desc)])
+  @@index([repositoryId, sha])
+  @@index([repositoryId, branch, state])
+  @@index([pullRequestId])
+  @@index([triggeredById])
+  @@index([rerunOfId])
+  @@index([createdAt])
+  @@map("ci_runs")
+}
+
+/// A job of a run: one throwaway container (§4-6). Leased by a runner with
+/// FOR UPDATE SKIP LOCKED; only the SHA-256 of the lease token is kept.
+model CiJob {
+  id              String    @id @default(uuid(7)) @db.Uuid
+  runId           String    @map("run_id") @db.Uuid
+  name            String
+  /// place in .tayyar/ci.yml (0-based, CHECK >= 0); orders the run page and the queue
+  position        Int       @default(0)
+  image           String
+  /// configuration env (no secrets: those are read when the job is leased)
+  env             Json      @default("{}")
+  timeoutMinutes  Int       @map("timeout_minutes")
+  state           CiState   @default(QUEUED)
+  leaseTokenHash  Bytes?    @map("lease_token_hash")
+  leasedUntil     DateTime? @map("leased_until") @db.Timestamptz(6)
+  runnerName      String?   @map("runner_name")
+  cancelRequested Boolean   @default(false) @map("cancel_requested")
+  logBytes        Int       @default(0) @map("log_bytes")
+  logTruncated    Boolean   @default(false) @map("log_truncated")
+  /// short platform message (timeout, runner lost, image refused), never job output
+  error           String?
+  /// Pages output folder of this job ('' = workspace root), ADR-066 §6
+  pagesPath       String?   @map("pages_path")
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  startedAt       DateTime? @map("started_at") @db.Timestamptz(6)
+  finishedAt      DateTime? @map("finished_at") @db.Timestamptz(6)
+
+  run         CiRun          @relation(fields: [runId], references: [id], onDelete: Cascade)
+  steps       CiStep[]
+  logs        CiLogChunk[]
+  statuses    CommitStatus[]
+  pagesBuilds PagesBuild[]
+
+  @@unique([runId, name])
+  @@unique([runId, position])
+  @@index([state, createdAt])
+  @@map("ci_jobs")
+}
+
+model CiStep {
+  jobId      String    @map("job_id") @db.Uuid
+  index      Int
+  name       String
+  /// <= 16 KB (CHECK)
+  script     String
+  state      CiState   @default(QUEUED)
+  exitCode   Int?      @map("exit_code")
+  startedAt  DateTime? @map("started_at") @db.Timestamptz(6)
+  finishedAt DateTime? @map("finished_at") @db.Timestamptz(6)
+
+  job CiJob @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  @@id([jobId, index])
+  @@map("ci_steps")
+}
+
+/// Job output, in order (seq); secrets masked before it is stored (§8, §12).
+model CiLogChunk {
+  jobId     String   @map("job_id") @db.Uuid
+  seq       Int
+  stepIndex Int?     @map("step_index")
+  content   String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  job CiJob @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  @@id([jobId, seq])
+  @@index([createdAt])
+  @@map("ci_log_chunks")
+}
+
+/// Write-only CI secret (§8): AES-256-GCM under a key derived from the MFA key.
+model CiSecret {
+  id           String   @id @default(uuid(7)) @db.Uuid
+  repositoryId String   @map("repository_id") @db.Uuid
+  /// ^[A-Z_][A-Z0-9_]{0,63}$ (CHECK)
+  name         String
+  ciphertext   Bytes
+  keyId        String   @map("key_id")
+  updatedById  String   @map("updated_by_id") @db.Uuid
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  repository Repository @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+  updatedBy  User       @relation(fields: [updatedById], references: [id], onDelete: Restrict)
+
+  @@unique([repositoryId, name])
+  @@index([updatedById])
+  @@map("ci_secrets")
+}
+
+/// Images CI jobs may use (§7); `*` matches anything but "/".
+model CiAllowedImage {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  pattern     String   @unique
+  note        String   @default("")
+  /// NULL for the defaults the migration inserts
+  createdById String?  @map("created_by_id") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  createdBy User? @relation(fields: [createdById], references: [id], onDelete: Restrict)
+
+  @@index([createdById])
+  @@map("ci_allowed_images")
+}
+
+/// Runners seen by the platform (§4): for the admin status page and alarms.
+model CiRunner {
+  name       String   @id
+  version    String
+  maxJobs    Int      @map("max_jobs")
+  lastSeenAt DateTime @map("last_seen_at") @db.Timestamptz(6)
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@map("ci_runners")
+}
+
+/// A check on a commit (§9). CI writes `ci/<job>`; the latest row per
+/// context is the current state.
+model CommitStatus {
+  id           String            @id @default(uuid(7)) @db.Uuid
+  repositoryId String            @map("repository_id") @db.Uuid
+  sha          String
+  context      String
+  state        CommitStatusState
+  description  String            @default("")
+  targetUrl    String?           @map("target_url")
+  ciJobId      String?           @map("ci_job_id") @db.Uuid
+  createdAt    DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  repository Repository @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+  ciJob      CiJob?     @relation(fields: [ciJobId], references: [id], onDelete: SetNull)
+
+  @@index([repositoryId, sha, context, createdAt(sort: Desc)])
+  @@index([ciJobId])
+  @@map("commit_statuses")
+}
+
+// --- Pages (Phase 15, ADR-066, DATABASE_DESIGN §2.7) --------------------------
+
+enum PagesSource {
+  BRANCH
+  CI
+}
+
+enum PagesVisibility {
+  REPOSITORY
+  INTERNAL
+}
+
+enum PagesBuildState {
+  QUEUED
+  RUNNING
+  READY
+  FAILED
+  EXPIRED
+}
+
+/// A repository's site (§1): one per repository, its own host label (§7).
+model PagesSite {
+  id              String          @id @default(uuid(7)) @db.Uuid
+  repositoryId    String          @unique @map("repository_id") @db.Uuid
+  /// host label (CHECK pattern); stays on rename and transfer
+  label           String          @unique
+  source          PagesSource
+  /// branch whose head goes live (both sources)
+  branch          String
+  /// branch source: folder in the tree ('' = root)
+  folder          String          @default("")
+  visibility      PagesVisibility @default(REPOSITORY)
+  spa             Boolean         @default(false)
+  previewsEnabled Boolean         @default(true) @map("previews_enabled")
+  liveBuildId     String?         @unique @map("live_build_id") @db.Uuid
+  /// stopped by a system ADMIN (§3)
+  suspendedAt     DateTime?       @map("suspended_at") @db.Timestamptz(6)
+  suspendedReason String?         @map("suspended_reason")
+  createdAt       DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime        @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  repository Repository      @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+  liveBuild  PagesBuild?     @relation("PagesLiveBuild", fields: [liveBuildId], references: [id], onDelete: SetNull)
+  builds     PagesBuild[]    @relation("PagesSiteBuilds")
+  previews   PagesPreview[]
+  authCodes  PagesAuthCode[]
+  sessions   PagesSession[]
+
+  @@map("pages_sites")
+}
+
+/// Files of one commit for a site, extracted to GIT_STORAGE_ROOT/pages/<site>/<build> (§6).
+model PagesBuild {
+  id          String          @id @default(uuid(7)) @db.Uuid
+  siteId      String          @map("site_id") @db.Uuid
+  /// full commit id, 40 or 64 hex (CHECK)
+  sha         String
+  source      PagesSource
+  folder      String          @default("")
+  state       PagesBuildState @default(QUEUED)
+  /// reason as a code (ADR-084; older rows: a Turkish sentence), <= 500 (CHECK); never file content
+  error       String?
+  /// the code's values (path, limit…), worded by the web
+  errorParams Json?           @map("error_params")
+  bytes       BigInt?
+  files       Int?
+  ciJobId     String?         @map("ci_job_id") @db.Uuid
+  /// a worker holds the build until then (crash recovery)
+  leasedUntil DateTime?       @map("leased_until") @db.Timestamptz(6)
+  /// last time it went live: the rollback list and retention (§6)
+  publishedAt DateTime?       @map("published_at") @db.Timestamptz(6)
+  createdAt   DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  startedAt   DateTime?       @map("started_at") @db.Timestamptz(6)
+  finishedAt  DateTime?       @map("finished_at") @db.Timestamptz(6)
+
+  site     PagesSite      @relation("PagesSiteBuilds", fields: [siteId], references: [id], onDelete: Cascade)
+  liveOf   PagesSite?     @relation("PagesLiveBuild")
+  ciJob    CiJob?         @relation(fields: [ciJobId], references: [id], onDelete: SetNull)
+  previews PagesPreview[]
+
+  @@unique([siteId, sha, source, folder])
+  @@index([state, createdAt])
+  @@index([siteId, createdAt(sort: Desc)])
+  @@index([siteId, publishedAt(sort: Desc)])
+  @@index([ciJobId])
+  @@map("pages_builds")
+}
+
+/// The preview of an open pull request (§1); removed when it closes.
+model PagesPreview {
+  id            String   @id @default(uuid(7)) @db.Uuid
+  siteId        String   @map("site_id") @db.Uuid
+  pullRequestId String   @unique @map("pull_request_id") @db.Uuid
+  /// pull request number, for the host label
+  number        Int
+  headSha       String   @map("head_sha")
+  buildId       String?  @map("build_id") @db.Uuid
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  site        PagesSite   @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  pullRequest PullRequest @relation(fields: [pullRequestId], references: [id], onDelete: Cascade)
+  build       PagesBuild? @relation(fields: [buildId], references: [id], onDelete: SetNull)
+
+  @@unique([siteId, number])
+  @@index([buildId])
+  @@map("pages_previews")
+}
+
+/// One-time login code from the app to a site (§4): 60 s, single use, hash only.
+model PagesAuthCode {
+  id        String    @id @default(uuid(7)) @db.Uuid
+  codeHash  Bytes     @unique @map("code_hash")
+  siteId    String    @map("site_id") @db.Uuid
+  /// null = the site itself
+  preview   Int?
+  userId    String    @map("user_id") @db.Uuid
+  sessionId String    @map("session_id") @db.Uuid
+  /// in-site path to go to after the login (safe, see safePagesReturnPath)
+  path      String
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz(6)
+  usedAt    DateTime? @map("used_at") @db.Timestamptz(6)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  site    PagesSite @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  user    User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  session Session   @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([siteId])
+  @@index([userId])
+  @@index([sessionId])
+  @@index([expiresAt])
+  @@map("pages_auth_codes")
+}
+
+/// A site's login (§4): tied to the app session that created it, <= 12 h.
+model PagesSession {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  tokenHash Bytes    @unique @map("token_hash")
+  siteId    String   @map("site_id") @db.Uuid
+  preview   Int?
+  userId    String   @map("user_id") @db.Uuid
+  sessionId String   @map("session_id") @db.Uuid
+  expiresAt DateTime @map("expires_at") @db.Timestamptz(6)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  site    PagesSite @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  user    User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  session Session   @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([siteId])
+  @@index([userId])
+  @@index([sessionId])
+  @@index([expiresAt])
+  @@map("pages_sessions")
+}
+
+// --- Code search (Phase 17, ADR-068, DATABASE_DESIGN §2.8) -------------------
+
+enum CodeSearchState {
+  QUEUED
+  RUNNING
+  READY
+  FAILED
+}
+
+/// One row per repository whose default branch is (to be) indexed. The data
+/// is not backed up: Git is the source, the consistency job rebuilds it.
+model CodeSearchRepo {
+  repositoryId String          @id @map("repository_id") @db.Uuid
+  /// the indexed commit; null: never indexed
+  commitSha    String?         @map("commit_sha")
+  /// the branch that commit came from (the default branch then)
+  branch       String?
+  state        CodeSearchState @default(QUEUED)
+  queuedAt     DateTime        @default(now()) @map("queued_at") @db.Timestamptz(6)
+  /// a worker holds the job until then (crash recovery)
+  leasedUntil  DateTime?       @map("leased_until") @db.Timestamptz(6)
+  indexedAt    DateTime?       @map("indexed_at") @db.Timestamptz(6)
+  files        Int             @default(0)
+  bytes        BigInt          @default(0)
+  /// over CODE_SEARCH_MAX_REPO_BYTES / _FILES: some files are not indexed
+  partial      Boolean         @default(false)
+  /// reason as a code (ADR-084; older rows: a Turkish sentence), <= 500 (CHECK); never file content
+  error        String?
+
+  repository Repository @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+
+  @@index([state, queuedAt])
+  @@map("code_search_repos")
+}
+
+/// A text file of a repository's default branch (ADR-068 §3).
+model CodeSearchFile {
+  repositoryId String  @map("repository_id") @db.Uuid
+  path         String
+  blobOid      String  @map("blob_oid")
+  /// lower case, no dot; '' when none
+  ext          String
+  language     String?
+  size         Int
+  content      String
+
+  repository Repository @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+
+  @@id([repositoryId, path])
+  @@index([content(ops: raw("gin_trgm_ops"))], type: Gin, map: "code_search_files_content_trgm")
+  @@index([path(ops: raw("gin_trgm_ops"))], type: Gin, map: "code_search_files_path_trgm")
+  @@index([repositoryId, language])
+  @@map("code_search_files")
+}
+
+/// ADR-070 §3: who was told about which text. Kept when the text is edited,
+/// so a removed and re-added name is not notified twice; removed with its text.
+model Mention {
+  id              String   @id @default(uuid(7)) @db.Uuid
+  userId          String   @map("user_id") @db.Uuid
+  repositoryId    String   @map("repository_id") @db.Uuid
+  /// the thread: exactly one of issue_id, pull_request_id (CHECK)
+  issueId         String?  @map("issue_id") @db.Uuid
+  pullRequestId   String?  @map("pull_request_id") @db.Uuid
+  /// the text, when not the issue or pull request body: at most one (CHECK)
+  issueCommentId  String?  @map("issue_comment_id") @db.Uuid
+  prCommentId     String?  @map("pr_comment_id") @db.Uuid
+  reviewId        String?  @map("review_id") @db.Uuid
+  reviewCommentId String?  @map("review_comment_id") @db.Uuid
+  /// id of the text: the comment or review, else the issue or pull request (CHECK)
+  sourceId        String   @map("source_id") @db.Uuid
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  repository    Repository     @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+  issue         Issue?         @relation(fields: [issueId], references: [id], onDelete: Cascade)
+  pullRequest   PullRequest?   @relation(fields: [pullRequestId], references: [id], onDelete: Cascade)
+  issueComment  IssueComment?  @relation(fields: [issueCommentId], references: [id], onDelete: Cascade)
+  prComment     PrComment?     @relation(fields: [prCommentId], references: [id], onDelete: Cascade)
+  review        Review?        @relation(fields: [reviewId], references: [id], onDelete: Cascade)
+  reviewComment ReviewComment? @relation(fields: [reviewCommentId], references: [id], onDelete: Cascade)
+
+  @@unique([sourceId, userId])
+  @@index([userId])
+  @@index([repositoryId])
+  @@index([issueId])
+  @@index([pullRequestId])
+  @@index([issueCommentId])
+  @@index([prCommentId])
+  @@index([reviewId])
+  @@index([reviewCommentId])
+  @@map("mentions")
+}
+
+// ---------------------------------------------------------------------------
+// Phase 22: dependency security alerts (ADR-074)
+
+/// An OSV advisory of one ecosystem (ADR-074 §1); replaced as a whole on import.
+model SecurityAdvisory {
+  /// `npm` | `PyPI` (CHECK)
+  ecosystem   String
+  /// OSV id (GHSA-…, PYSEC-…, MAL-…)
+  id          String
+  /// CVE and other ids, <= 20
+  aliases     String[]
+  /// <= 500 (cut on import)
+  summary     String    @default("")
+  /// critical | high | moderate | low | unknown (CHECK)
+  severity    String
+  malicious   Boolean   @default(false)
+  publishedAt DateTime? @map("published_at") @db.Timestamptz(6)
+  modifiedAt  DateTime  @map("modified_at") @db.Timestamptz(6)
+
+  packages SecurityAdvisoryPackage[]
+
+  @@id([ecosystem, id])
+  @@map("security_advisories")
+}
+
+/// A package an advisory affects, with its OSV ranges (ADR-074 §1).
+model SecurityAdvisoryPackage {
+  id         BigInt   @id @default(autoincrement())
+  ecosystem  String
+  advisoryId String   @map("advisory_id")
+  /// normalized (PEP 503 for PyPI)
+  name       String
+  /// OSV SEMVER/ECOSYSTEM ranges: [{ type, events }]
+  ranges     Json     @default("[]")
+  /// explicitly affected versions
+  versions   String[]
+
+  advisory SecurityAdvisory @relation(fields: [ecosystem, advisoryId], references: [ecosystem, id], onDelete: Cascade)
+
+  @@index([ecosystem, name])
+  @@index([ecosystem, advisoryId])
+  @@map("security_advisory_packages")
+}
+
+/// Where an ecosystem's advisories came from, and when (ADR-074 §2).
+model AdvisorySource {
+  /// `npm` | `PyPI` (CHECK)
+  ecosystem     String    @id
+  /// online | upload | cli (CHECK); null: never imported
+  source        String?
+  /// HTTP validators of the last online download
+  etag          String?
+  lastModified  String?   @map("last_modified")
+  importedAt    DateTime? @map("imported_at") @db.Timestamptz(6)
+  importedById  String?   @map("imported_by_id") @db.Uuid
+  advisoryCount Int       @default(0) @map("advisory_count")
+  lastAttemptAt DateTime? @map("last_attempt_at") @db.Timestamptz(6)
+  /// reason of the last failed attempt as a code (ADR-084; older rows: a Turkish sentence), <= 500 (CHECK); never archive content
+  lastError     String?   @map("last_error")
+  /// the code's values (HTTP status…), worded by the web
+  lastErrorParams Json?   @map("last_error_params")
+
+  importedBy User? @relation(fields: [importedById], references: [id], onDelete: SetNull)
+
+  @@map("advisory_sources")
+}
+
+/// A package version a repository's default branch installs (ADR-074 §3–4).
+model RepositoryDependency {
+  id           BigInt @id @default(autoincrement())
+  repositoryId String @map("repository_id") @db.Uuid
+  manifestPath String @map("manifest_path")
+  ecosystem    String
+  name         String
+  version      String
+
+  repository Repository @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+
+  @@index([repositoryId])
+  @@index([ecosystem, name])
+  @@map("repository_dependencies")
+}
+
+enum DependencyScanState {
+  QUEUED
+  RUNNING
+  READY
+  FAILED
+}
+
+/// The dependency scan queue and its last result (ADR-074 §4).
+model DependencyScanRepo {
+  repositoryId String              @id @map("repository_id") @db.Uuid
+  state        DependencyScanState @default(QUEUED)
+  queuedAt     DateTime            @default(now()) @map("queued_at") @db.Timestamptz(6)
+  leasedUntil  DateTime?           @map("leased_until") @db.Timestamptz(6)
+  scannedAt    DateTime?           @map("scanned_at") @db.Timestamptz(6)
+  /// the scanned commit of the default branch; null: never scanned or empty
+  commitSha    String?             @map("commit_sha")
+  /// [{ path, ecosystem, packages, error }]: what was read, what was skipped and why
+  manifests    Json                @default("[]")
+  /// reason as a code (ADR-084; older rows: a Turkish sentence), <= 500 (CHECK)
+  error        String?
+
+  repository Repository @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+
+  @@index([state, queuedAt])
+  @@map("dependency_scan_repos")
+}
+
+/// A known vulnerability in a repository's dependency (ADR-074 §5).
+model SecurityAlert {
+  id              String    @id @default(uuid(7)) @db.Uuid
+  repositoryId    String    @map("repository_id") @db.Uuid
+  ecosystem       String
+  /// OSV id; no foreign key: advisories are replaced on import, alerts stay
+  advisoryId      String    @map("advisory_id")
+  packageName     String    @map("package_name")
+  /// affected versions found, comma separated (<= 10)
+  versions        String
+  /// lowest fixing version; null: no fix known
+  fixedVersion    String?   @map("fixed_version")
+  manifestPath    String    @map("manifest_path")
+  /// copied from the advisory when matched (CHECK)
+  severity        String
+  /// open | fixed | dismissed (CHECK)
+  state           String    @default("open")
+  /// not_used | risk_accepted | false_positive | no_fix (CHECK)
+  dismissedReason String?   @map("dismissed_reason")
+  /// <= 500 (CHECK)
+  dismissedNote   String?   @map("dismissed_note")
+  dismissedById   String?   @map("dismissed_by_id") @db.Uuid
+  dismissedAt     DateTime? @map("dismissed_at") @db.Timestamptz(6)
+  fixedAt         DateTime? @map("fixed_at") @db.Timestamptz(6)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  repository  Repository @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+  dismissedBy User?      @relation("SecurityAlertDismissedBy", fields: [dismissedById], references: [id], onDelete: Restrict)
+
+  @@unique([repositoryId, advisoryId, packageName, manifestPath])
+  @@index([repositoryId, state])
+  @@index([state, severity])
+  @@index([dismissedById])
+  @@map("security_alerts")
+}

@@ -1,0 +1,221 @@
+name: tayyar
+
+# Production-like base (ADR-029). Nothing here publishes a host port:
+# docker-compose.dev.yml adds the development-only bits, selected through
+# COMPOSE_FILE in .env (see .env.example).
+#
+# Networks (docs/architecture/SYSTEM_ARCHITECTURE.md, container view):
+#   edge    nginx and git-ssh: the only networks that may publish a port (full profile)
+#   app     nginx <-> web <-> api       internal: no route to the outside
+#   data    api <-> postgres            internal: web and nginx are not attached
+#   gitint  git-ssh <-> api:3101        internal: the internal API (ADR-027) listens
+#           only on this network's address (alias api-internal); nginx and web
+#           cannot reach it
+networks:
+  edge: {}
+  app:
+    internal: true
+  data:
+    internal: true
+  gitint:
+    internal: true
+
+services:
+  postgres:
+    # Multi-arch index digest of postgres:18-alpine. Update deliberately.
+    image: postgres:18-alpine@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?POSTGRES_USER is not set (copy .env.example to .env)}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is not set (copy .env.example to .env)}
+      POSTGRES_DB: ${POSTGRES_DB:?POSTGRES_DB is not set (copy .env.example to .env)}
+      # Read by infrastructure/docker/postgres/init/01-roles.sql (first start only).
+      TAYYAR_MIGRATOR_PASSWORD: ${TAYYAR_MIGRATOR_PASSWORD:?TAYYAR_MIGRATOR_PASSWORD is not set (copy .env.example to .env)}
+      TAYYAR_APP_PASSWORD: ${TAYYAR_APP_PASSWORD:?TAYYAR_APP_PASSWORD is not set (copy .env.example to .env)}
+    networks:
+      - data
+    volumes:
+      # Postgres 18+ keeps its data under /var/lib/postgresql/<major>/docker.
+      - pgdata:/var/lib/postgresql
+      # Creates tayyar_migrator / tayyar_app when the volume is empty (ADR-028).
+      - ./infrastructure/docker/postgres/init:/docker-entrypoint-initdb.d:ro
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # --- full profile: the whole stack behind Nginx ----------------------------
+  #   docker compose --profile full up -d --build --wait
+  # The dev override publishes Nginx on 127.0.0.1:8080. Migrations still run
+  # from the host (pnpm db:migrate) until the deployment phase.
+  api:
+    profiles: [full]
+    init: true # reaps orphans (ADR-076)
+    build:
+      context: .
+      dockerfile: infrastructure/docker/api.Dockerfile
+    image: tayyar/api:local
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql://tayyar_app:${TAYYAR_APP_PASSWORD:?TAYYAR_APP_PASSWORD is not set}@postgres:5432/${POSTGRES_DB:?POSTGRES_DB is not set}
+      MFA_ENCRYPTION_KEY: ${MFA_ENCRYPTION_KEY:?MFA_ENCRYPTION_KEY is not set}
+      MFA_ENCRYPTION_KEY_ID: ${MFA_ENCRYPTION_KEY_ID:-k1}
+      # Two-step verification, off by default (ADR-061)
+      MFA_ENABLED: ${MFA_ENABLED:-false}
+      # Browsers reach the stack through Nginx; Nginx (and web) are on private
+      # Docker networks, so trust X-Forwarded-For from unique-local ranges.
+      # localhost and 127.0.0.1 are different origins to the browser: allow both
+      APP_ORIGINS: ${STACK_ORIGIN:-http://127.0.0.1:8080,http://localhost:8080}
+      TRUSTED_PROXIES: uniquelocal
+      # Bare repositories, trash and tmp (GIT_ENGINE_DESIGN §3).
+      GIT_STORAGE_ROOT: /srv/git
+      # Internal API (hooks, git-ssh): bound to the gitint address only.
+      API_INTERNAL_HOST: api-internal
+      API_INTERNAL_PORT: "3101"
+      # Shared with git-ssh (ADR-040 §2); unset = SSH refuses every login.
+      GIT_SSH_INTERNAL_TOKEN: ${GIT_SSH_INTERNAL_TOKEN:-}
+      GIT_SSH_URL: ${GIT_SSH_URL:-ssh://git@127.0.0.1:2222}
+      # Shared with the CI runner (ADR-060 §4); unset = CI runs stay queued.
+      CI_RUNNER_TOKEN: ${CI_RUNNER_TOKEN:-}
+      # Pages (ADR-066 §2): sites at http://<label>.pages.localhost:8080
+      # (*.localhost resolves to this machine); empty STACK_PAGES_DOMAIN = off.
+      PAGES_DOMAIN: ${STACK_PAGES_DOMAIN-pages.localhost}
+      PAGES_SCHEME: http
+      PAGES_PORT: ${NGINX_PORT:-8080}
+      # where a site sends the browser to sign in (the origin people use)
+      APP_PUBLIC_URL: ${STACK_PUBLIC_URL:-http://localhost:8080}
+    networks:
+      app: {}
+      data: {}
+      gitint:
+        aliases: [api-internal]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      - git_storage:/srv/git
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+
+  # Git over SSH (ADR-013, ADR-040 §2): OpenSSH as UID 10001 on 2222, the
+  # same repositories volume as the API, decisions from the internal API.
+  git-ssh:
+    profiles: [full]
+    init: true # reaps orphans (ADR-076)
+    build:
+      context: .
+      dockerfile: infrastructure/docker/git-ssh.Dockerfile
+    image: tayyar/git-ssh:local
+    restart: unless-stopped
+    environment:
+      GIT_SSH_INTERNAL_TOKEN: ${GIT_SSH_INTERNAL_TOKEN:-}
+      TAYYAR_INTERNAL_API: http://api-internal:3101
+      GIT_STORAGE_ROOT: /srv/git
+    networks: [edge, gitint]
+    depends_on:
+      api:
+        condition: service_healthy
+    volumes:
+      - git_storage:/srv/git
+      # Host keys survive rebuilds: clients keep trusting the server.
+      - git_ssh_host_keys:/etc/tayyar-ssh/host-keys
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /run/tayyar-ssh:uid=10001,gid=10001,mode=0700
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+
+  # CI runner (ADR-060 §4-6), only with the ci profile (CI_RUNNER_TOKEN in .env):
+  #   docker compose --profile full --profile ci up -d --build --wait
+  # The only container with the Docker socket; jobs run on the network
+  # tayyar-ci-jobs, which the runner creates. Docker Desktop: the socket's group
+  # in the VM is 0; on Linux set DOCKER_SOCKET_GID (stat -c %g /var/run/docker.sock).
+  runner:
+    profiles: [ci]
+    init: true # reaps orphans (ADR-076)
+    build:
+      context: .
+      dockerfile: infrastructure/docker/runner.Dockerfile
+    image: tayyar/runner:local
+    restart: unless-stopped
+    environment:
+      TAYYAR_INTERNAL_API: http://api-internal:3101
+      CI_RUNNER_TOKEN: ${CI_RUNNER_TOKEN:-}
+      CI_RUNNER_NAME: dev-runner
+      CI_JOB_DISK_MB: ${CI_JOB_DISK_MB:-10240}
+      DOCKER_SOCKET: /var/run/docker.sock
+    networks: [gitint]
+    group_add: ["${DOCKER_SOCKET_GID:-0}"]
+    volumes:
+      - ${DOCKER_SOCKET_HOST:-/var/run/docker.sock}:/var/run/docker.sock
+    depends_on:
+      api:
+        condition: service_healthy
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+
+  web:
+    profiles: [full]
+    build:
+      context: .
+      dockerfile: infrastructure/docker/web.Dockerfile
+      args:
+        API_URL: http://api:3001
+    image: tayyar/web:local
+    restart: unless-stopped
+    networks: [app]
+    environment:
+      # interface language for people who have not chosen one (ADR-084): tr | en
+      TAYYAR_DEFAULT_LOCALE: ${TAYYAR_DEFAULT_LOCALE:-tr}
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /app/apps/web/.next/cache:uid=10001,gid=10001
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+
+  nginx:
+    profiles: [full]
+    # Official NGINX image that runs as UID 101 (C10: no root containers).
+    image: nginxinc/nginx-unprivileged:alpine@sha256:b5047b9b76845eac124358373c6852377c52e4b05834a47647e955dd91cb8f1e
+    restart: unless-stopped
+    networks: [edge, app]
+    environment:
+      # Pages server block (ADR-066 §5), rendered at start into /tmp
+      PAGES_DOMAIN: ${STACK_PAGES_DOMAIN-pages.localhost}
+      NGINX_ENVSUBST_OUTPUT_DIR: /tmp
+      NGINX_ENVSUBST_FILTER: ^PAGES_
+    volumes:
+      - ./infrastructure/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./infrastructure/nginx/tayyar:/etc/nginx/tayyar:ro
+      - ./infrastructure/nginx/templates/pages.dev.conf.template:/etc/nginx/templates/pages.conf.template:ro
+    depends_on:
+      api:
+        condition: service_healthy
+      web:
+        condition: service_healthy
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/api/health/live"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+
+volumes:
+  pgdata:
+  # Repository data. Back it up together with pgdata (rows and directories
+  # refer to each other by repository id).
+  git_storage:
+  # SSH host keys of git-ssh (generated on first start).
+  git_ssh_host_keys:

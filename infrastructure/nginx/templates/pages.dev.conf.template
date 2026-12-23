@@ -1,0 +1,10 @@
+# Pages sites in development and the local stack (ADR-066 §2, §5): HTTP on
+# :8080 like the app. Rendered at start by the image's envsubst step from
+# PAGES_DOMAIN (only PAGES_* variables are replaced); an empty PAGES_DOMAIN
+# gives a name nothing matches. Dots in the domain match any character
+# here; the API compares the Host exactly.
+server {
+  listen 8080;
+  server_name "~^(?<pages_label>[a-z0-9-]+)\.${PAGES_DOMAIN}$";
+  include /etc/nginx/tayyar/pages.conf;
+}
