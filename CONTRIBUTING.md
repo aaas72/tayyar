@@ -30,7 +30,9 @@ pnpm lint && pnpm typecheck && pnpm test && pnpm test:e2e
 
 The end-to-end tests need Docker (PostgreSQL) and a local `git`. Add tests for what you change; report failures as failures.
 
-Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/).
+Commit messages and pull request titles follow [Conventional Commits](https://www.conventionalcommits.org/).
+
+`main` is protected: every change, the maintainer's included, goes through a pull request. The three CI jobs (tests and build, Docker images, secret scan) must pass on a branch that is up to date with `main`, and pull requests are squash-merged, so the title becomes the commit message.
 
 ## License
 
