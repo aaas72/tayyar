@@ -1,5 +1,7 @@
 # Tayyar
 
+[![CI](https://github.com/ensarsnr/tayyar/actions/workflows/ci.yml/badge.svg)](https://github.com/ensarsnr/tayyar/actions/workflows/ci.yml) [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue)](LICENSE)
+
 Çoğu çalışanı yazılımcı olmayan ekipler için, kendi sunucunuza kurduğunuz bir Git platformu: repolar, pull request'ler, kod incelemesi, dahili CI, statik siteler ve tek komutla yayın.
 
 [English](README.md) · [Geliştirme kılavuzu](docs/development/DEVELOPMENT.md) · [Kurulum](docs/operations/INSTALL.md) · [Mimari](docs/architecture/SYSTEM_ARCHITECTURE.md)
@@ -53,7 +55,7 @@ pnpm monorepo içinde modüler bir monolit. Mikroservis yok.
 | `apps/git-ssh` | SSH girişi (zorunlu komutlu OpenSSH) |
 | `packages/shared` | Web ve API'nin ortak zod şemaları ve tipleri |
 | `infrastructure/` | Dockerfile'lar, Nginx ayarı, güvenlik duvarı ve systemd birimleri |
-| `docs/` | Bağlayıcı teknik belge: mimari, güvenlik ve 82 mimari karar kaydı |
+| `docs/` | Bağlayıcı teknik belge: mimari, güvenlik ve 85 mimari karar kaydı |
 
 Kodun uyduğu kurallardan bazıları (her biri lint ya da testle denetlenir):
 
@@ -67,7 +69,7 @@ Kodun uyduğu kurallardan bazıları (her biri lint ya da testle denetlenir):
 Gerekenler: Node.js ≥ 24, pnpm 12, Docker (Compose v2), Git ≥ 2.45.
 
 ```bash
-git clone <bu repo> tayyar && cd tayyar
+git clone https://github.com/ensarsnr/tayyar.git && cd tayyar
 cp .env.example .env          # bütün change-me-* değerlerini değiştirin (ör. openssl rand -hex 24)
 pnpm install
 pnpm db:up && pnpm db:migrate
@@ -81,11 +83,11 @@ Son komutun yazdırdığı aktivasyon bağlantısını açın, parolanızı beli
 
 | Takım | Sayı | Neye karşı çalışır |
 | --- | --- | --- |
-| API uçtan uca | 782 | Gerçek PostgreSQL, gerçek `git`; bağlama betikleri için gerçek `sh` ve `curl` |
-| API birim | 718 | |
-| Web | 493 | jsdom altında bileşenler |
-| Shared | 420 | |
-| Runner, git-ssh, betikler | 72 | |
+| API uçtan uca | 786 | Gerçek PostgreSQL, gerçek `git`; bağlama betikleri için gerçek `sh` ve `curl` |
+| API birim | 750 | |
+| Web | 563 | jsdom altında bileşenler |
+| Shared | 429 | |
+| Runner, git-ssh, betikler | 75 | |
 | Tarayıcı duman testi | 57 adım | Üretim ayarlı yığına karşı HTTPS üzerinden headless Chrome; SSH, Pages ve CI dahil |
 
 ```bash
@@ -96,7 +98,7 @@ Ayrıca kayıtlı: bir [güvenlik incelemesi](docs/development/SECURITY_REVIEW_2
 
 ## Eksikler
 
-Yok: fork, webhook, milestone, proje panosu, wiki, discussions, gist, Git LFS, paket deposu, SSO (LDAP, OIDC), katkıda bulunanlar ve diller dışında istatistikler, emoji tepkileri. Yayının geçmişi ve "geri dön" düğmesi yok. Arayüz yalnızca Türkçe. Bağlama betikleri macOS ve Linux'ta test edildi; Windows'ta Git Bash gerekir ve denenmedi.
+Yok: fork, webhook, milestone, proje panosu, wiki, discussions, gist, Git LFS, paket deposu, SSO (LDAP, OIDC), katkıda bulunanlar ve diller dışında istatistikler, emoji tepkileri. Yayının geçmişi ve "geri dön" düğmesi yok. Bağlama betikleri macOS ve Linux'ta test edildi; Windows'ta Git Bash gerekir ve denenmedi.
 
 ## Katkı ve güvenlik
 

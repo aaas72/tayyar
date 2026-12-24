@@ -14,8 +14,8 @@ Anything that lets someone read, change or destroy data they should not reach, b
 
 The design documents say what the platform promises; a behaviour that contradicts them is a bug worth reporting:
 
-- [Security architecture](docs/architecture/SECURITY_ARCHITECTURE.md) (in Turkish): threat model, authentication, authorization, tokens, audit.
-- [Git engine design](docs/architecture/GIT_ENGINE_DESIGN.md) (in Turkish): how `git` is run.
+- [Security architecture](docs/architecture/SECURITY_ARCHITECTURE.md): threat model, authentication, authorization, tokens, audit.
+- [Git engine design](docs/architecture/GIT_ENGINE_DESIGN.md): how `git` is run.
 
 ## Supported versions
 

@@ -1,5 +1,7 @@
 # Tayyar
 
+[![CI](https://github.com/ensarsnr/tayyar/actions/workflows/ci.yml/badge.svg)](https://github.com/ensarsnr/tayyar/actions/workflows/ci.yml) [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue)](LICENSE)
+
 A self-hosted Git platform for teams that are not full of developers: repositories, pull requests, code review, built-in CI, static sites and one-command deployment, on your own server.
 
 [Türkçe](README.tr.md) · [Development guide](docs/development/DEVELOPMENT.md) · [Installation](docs/operations/INSTALL.md) · [Architecture](docs/architecture/SYSTEM_ARCHITECTURE.md)
@@ -53,7 +55,7 @@ A modular monolith in a pnpm monorepo. No microservices.
 | `apps/git-ssh` | SSH entry point (OpenSSH with a forced command) |
 | `packages/shared` | zod schemas and types shared by web and API |
 | `infrastructure/` | Dockerfiles, Nginx configuration, firewall and systemd units |
-| `docs/` | The binding specification: architecture, security, 82 architecture decision records |
+| `docs/` | The binding specification: architecture, security, 85 architecture decision records |
 
 Some of the rules the code is held to, each enforced by lint or tests:
 
@@ -67,7 +69,7 @@ Some of the rules the code is held to, each enforced by lint or tests:
 Requirements: Node.js ≥ 24, pnpm 12, Docker with Compose v2, Git ≥ 2.45.
 
 ```bash
-git clone <this repository> tayyar && cd tayyar
+git clone https://github.com/ensarsnr/tayyar.git && cd tayyar
 cp .env.example .env          # replace every change-me-* value (e.g. openssl rand -hex 24)
 pnpm install
 pnpm db:up && pnpm db:migrate
@@ -81,22 +83,22 @@ Open the activation link the last command prints, set a password, and sign in at
 
 | Suite | Count | What it runs against |
 | --- | --- | --- |
-| API end-to-end | 782 | Real PostgreSQL, real `git`, real `sh` and `curl` for the connect scripts |
-| API unit | 718 | |
-| Web | 493 | Components under jsdom |
-| Shared | 420 | |
-| Runner, git-ssh, scripts | 72 | |
+| API end-to-end | 786 | Real PostgreSQL, real `git`, real `sh` and `curl` for the connect scripts |
+| API unit | 750 | |
+| Web | 563 | Components under jsdom |
+| Shared | 429 | |
+| Runner, git-ssh, scripts | 75 | |
 | Browser smoke test | 57 steps | Headless Chrome against a production-configured stack over HTTPS, with SSH, Pages and CI |
 
 ```bash
 pnpm lint && pnpm typecheck && pnpm test && pnpm test:e2e
 ```
 
-Also on record: a [security review](docs/development/SECURITY_REVIEW_2026-12.md), an [installation and disaster recovery rehearsal](docs/development/INSTALL_REHEARSAL_2026-12.md) on a clean server, and a [load test](docs/development/LOAD_TEST_2026-12.md) with 50 concurrent users (these reports are in Turkish).
+Also on record: a [security review](docs/development/SECURITY_REVIEW_2026-12.md), an [installation and disaster recovery rehearsal](docs/development/INSTALL_REHEARSAL_2026-12.md) on a clean server, and a [load test](docs/development/LOAD_TEST_2026-12.md) with 50 concurrent users.
 
 ## What is missing
 
-Not implemented: forks, webhooks, milestones, project boards, wiki, discussions, gists, Git LFS, a package registry, SSO (LDAP, OIDC), insights beyond contributors and languages, reactions. Deployment keeps no history and has no rollback button. The interface is Turkish only. The connect scripts are tested on macOS and Linux; Windows needs Git Bash and is untested.
+Not implemented: forks, webhooks, milestones, project boards, wiki, discussions, gists, Git LFS, a package registry, SSO (LDAP, OIDC), insights beyond contributors and languages, reactions. Deployment keeps no history and has no rollback button. The connect scripts are tested on macOS and Linux; Windows needs Git Bash and is untested.
 
 ## Contributing and security
 

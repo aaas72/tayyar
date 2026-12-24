@@ -2,6 +2,8 @@
 
 Thank you for looking at Tayyar. The project is young and maintained in spare time, so small, focused contributions are the easiest to review.
 
+Everyone taking part follows the [code of conduct](CODE_OF_CONDUCT.md).
+
 ## Before you write code
 
 - For anything larger than a bug fix, open an issue first and describe what you want to change and why.

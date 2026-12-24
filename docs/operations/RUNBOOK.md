@@ -87,7 +87,7 @@ Copying `BACKUP_DIR` off the server (3-2-1, an immutable copy) is the job of the
 
 ### If something goes wrong
 
-- If the exit code is not 0, the backup card in the admin panel is red; the error appears in Turkish, with the technical text in parentheses.
+- If the exit code is not 0, the backup card in the admin panel is red; the card shows the error, with the technical text in parentheses.
 - "a write freeze is already in place": another backup or restore is running or was interrupted. Make sure no other maintenance command is running, then delete the `GIT_STORAGE_ROOT/write-freeze` file (writes get `503` until then).
 - A half-finished backup directory is deleted by the command; older backups are not affected.
 

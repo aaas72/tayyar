@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Tayyar: internal, company-controlled Git platform (pnpm monorepo: `apps/web` Next.js, `apps/api` NestJS, PostgreSQL, Prisma, native Git CLI).
+Tayyar: a self-hosted Git platform (pnpm monorepo: `apps/web` Next.js, `apps/api` NestJS, PostgreSQL, Prisma, native Git CLI).
 
 ## Read before you change anything
 

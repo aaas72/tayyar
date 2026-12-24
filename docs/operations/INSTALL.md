@@ -131,7 +131,7 @@ Order: PostgreSQL (sets up the roles and the database on first start), `migrate`
 The first ADMIN (the activation link is printed to this terminal once):
 
 ```bash
-dc run --rm admin-create --username yonetici --email yonetici@sirket.com.tr --name "Ad Soyad"
+dc run --rm admin-create --username admin --email admin@example.com --name "Jane Doe"
 ```
 
 Open the link and set the password. Two-factor authentication is off for now ([ADR-061](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-061)); if `MFA_ENABLED=true` is in the environment file, MFA is set up on the first login. The command refuses while an ACTIVE ADMIN exists.

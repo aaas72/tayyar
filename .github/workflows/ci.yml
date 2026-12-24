@@ -22,7 +22,8 @@ jobs:
   test:
     name: Lint, typecheck, test, build
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    # The e2e suite alone takes about 10 minutes on a fast development machine.
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

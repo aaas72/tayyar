@@ -1,0 +1,49 @@
+name: Bug report
+description: Something does not work as the documents say it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Security problems do not belong here: see SECURITY.md and use **Security → Report a vulnerability**.
+        Do not paste secrets, tokens or passwords; check logs before you paste them.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Sign in as a developer of a project
+        2. Open ...
+        3. ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit
+      description: The `TAYYAR_VERSION` of the installation, or the commit you built.
+    validations:
+      required: true
+  - type: dropdown
+    id: setup
+    attributes:
+      label: Setup
+      options:
+        - Production (docker-compose.prod.yml)
+        - Development (pnpm stack:up)
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or screenshots
+      description: API or browser console output, with secrets removed.
+      render: text
