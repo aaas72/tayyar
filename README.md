@@ -75,7 +75,7 @@ pnpm stack:up                 # nginx + web + api + git-ssh + postgres
 pnpm admin:create --username admin --email admin@example.com --name "Admin"
 ```
 
-Open the activation link the last command prints, set a password, and sign in at http://127.0.0.1:8080. `pnpm db:seed:demo` adds demo users, projects and repositories. The [development guide](docs/development/DEVELOPMENT.md) has the details; for a real server follow the [installation guide](docs/operations/INSTALL.md) (TLS, secrets from files, firewall, backups).
+Open the activation link the last command prints, set a password, and sign in at http://127.0.0.1:8080. `pnpm db:seed:demo` adds demo users, projects and repositories (`DEMO_LOCALE=en` for English content, as in the screenshots above). The [development guide](docs/development/DEVELOPMENT.md) has the details; for a real server follow the [installation guide](docs/operations/INSTALL.md) (TLS, secrets from files, firewall, backups).
 
 ## Tests
 

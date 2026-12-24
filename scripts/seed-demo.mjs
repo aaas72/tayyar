@@ -5,6 +5,11 @@
 // user would. Never real company data; never on production.
 //
 //   DEMO_ADMIN_LOGIN=… DEMO_ADMIN_PASSWORD=… pnpm db:seed:demo
+//   DEMO_LOCALE=en … pnpm db:seed:demo     English content (ADR-084)
+//
+// The Turkish and English sets use different names (users, projects), so both
+// can live in one installation; the English users have English as their
+// account language, so the labels and messages the server makes are English.
 //
 // Needs the dev stack (web :3000, API :3001) and an ACTIVE ADMIN login. In
 // development the admin may not have MFA set up: MFA_ENFORCE=false (ADR-052).
@@ -15,10 +20,13 @@ import { randomBytes } from 'node:crypto';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { DEMO_CONTENT } from './demo-content.mjs';
 
 const BASE = (process.env.DEMO_URL ?? 'http://127.0.0.1:3000').replace(/\/$/, '');
 const adminLogin = process.env.DEMO_ADMIN_LOGIN;
 const adminPassword = process.env.DEMO_ADMIN_PASSWORD;
+const LOCALE = process.env.DEMO_LOCALE ?? 'tr';
+if (LOCALE !== 'tr' && LOCALE !== 'en') fail(`DEMO_LOCALE must be tr or en: ${LOCALE}`);
 if (!adminLogin || !adminPassword) fail('DEMO_ADMIN_LOGIN ve DEMO_ADMIN_PASSWORD gerekli.');
 if (process.env.NODE_ENV === 'production') fail('Demo verisi üretimde oluşturulmaz.');
 if (!/^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(BASE)) fail(`Yalnızca yerel kurulum: ${BASE}`);
@@ -60,24 +68,20 @@ async function session(login, password) {
   return { login, call, get: (p) => call('GET', p).then((r) => r.body), post: (p, b, o) => call('POST', p, b, o).then((r) => r.body) };
 }
 
+const C = DEMO_CONTENT[LOCALE];
+const P = C.people;
+const portal = C.projects.portal;
+const booking = C.projects.booking;
 const admin = await session(adminLogin, adminPassword);
-const exists = await admin.call('GET', '/projects/musteri-portali', undefined, { ok: [404] });
+const exists = await admin.call('GET', `/projects/${portal.slug}`, undefined, { ok: [404] });
 if (exists.status === 200) {
-  console.log('seed-demo: demo verisi zaten var (musteri-portali); bir şey yapılmadı.');
+  console.log(`seed-demo: demo verisi zaten var (${portal.slug}); bir şey yapılmadı.`);
   process.exit(0);
 }
 
 // --- users --------------------------------------------------------------
-const PEOPLE = [
-  { username: 'ayse', displayName: 'Ayşe Yılmaz', systemRole: 'PROJECT_MANAGER' },
-  { username: 'mehmet', displayName: 'Mehmet Kaya', systemRole: 'USER' },
-  { username: 'elif', displayName: 'Elif Demir', systemRole: 'USER' },
-  { username: 'can', displayName: 'Can Öztürk', systemRole: 'USER' },
-  { username: 'burak', displayName: 'Burak Şahin', systemRole: 'USER', suspend: true },
-  { username: 'zeynep', displayName: 'Zeynep Arslan', systemRole: 'USER', invitedOnly: true },
-];
 const users = {};
-for (const p of PEOPLE) {
+for (const [role, p] of Object.entries(P)) {
   const created = await admin.call(
     'POST',
     '/admin/users',
@@ -86,81 +90,64 @@ for (const p of PEOPLE) {
   );
   if (created.status === 409) fail(`${p.username} kullanıcısı zaten var; demo verisi boş bir veritabanı ister.`);
   const { user, link } = created.body;
-  if (!p.invitedOnly) {
+  if (role !== 'invited') {
     const password = randomBytes(18).toString('base64url');
     const token = new URL(link.url).hash.replace(/^#token=/, '');
     const r = await fetchPatiently(`${BASE}/api/v1/auth/password/reset`, { method: 'POST', headers: { Origin: BASE, 'Content-Type': 'application/json' }, body: JSON.stringify({ token, newPassword: password }) });
     if (!r.ok) fail(`${p.username} parolası belirlenemedi (${r.status}).`);
-    users[p.username] = { ...user, password };
+    users[role] = { ...user, password };
   }
   console.log(`kullanıcı ${p.username}`);
 }
 
+const ACTIVE = ['pm', 'dev', 'maint', 'reporter'];
 const as = {};
-for (const name of ['ayse', 'mehmet', 'elif', 'can']) as[name] = await session(name, users[name].password);
+for (const role of ACTIVE) as[role] = await session(P[role].username, users[role].password);
+// English demo users have English as their account language: labels, commit
+// messages and notifications the server makes for them are English (ADR-084).
+if (LOCALE !== 'tr') for (const role of ACTIVE) await as[role].call('PATCH', '/user/preferences', { locale: LOCALE });
 const tokens = {};
-for (const name of Object.keys(as)) {
-  tokens[name] = (await as[name].post('/auth/tokens', { name: 'demo-verisi', scopes: ['repository:read', 'repository:write'], expiresInDays: 1 })).token;
+for (const role of ACTIVE) {
+  tokens[role] = (await as[role].post('/auth/tokens', { name: C.tokenName, scopes: ['repository:read', 'repository:write'], expiresInDays: 1 })).token;
 }
 
 // --- projects and repositories -------------------------------------------
-const PROJECTS = [
-  {
-    slug: 'musteri-portali',
-    name: 'Müşteri Portalı',
-    description: 'Müşterilerin randevu ve sonuçlarını gördüğü web portalı (demo verisi).',
-    members: [['elif', 'MAINTAINER'], ['mehmet', 'DEVELOPER'], ['can', 'REPORTER']],
-    repos: [
-      { slug: 'web', description: 'Portalın web ön yüzü' },
-      { slug: 'api', description: 'Portalın sunucu tarafı' },
-    ],
-  },
-  {
-    slug: 'randevu',
-    name: 'Randevu Sistemi',
-    description: 'Şube randevu planlama uygulaması (demo verisi).',
-    members: [['can', 'MAINTAINER'], ['elif', 'DEVELOPER']],
-    repos: [{ slug: 'sunucu', description: 'Randevu servisi' }],
-  },
-  {
-    slug: 'altyapi',
-    name: 'Altyapı',
-    description: 'Sunucu kurulum betikleri ve işletim belgeleri (demo verisi).',
-    members: [['mehmet', 'MAINTAINER']],
-    repos: [{ slug: 'belgeler', description: 'Kurulum ve işletim belgeleri', initReadme: true }],
-  },
-];
-for (const p of PROJECTS) {
-  await as.ayse.post('/projects', { slug: p.slug, name: p.name, description: p.description });
-  for (const [username, role] of p.members) await as.ayse.post(`/projects/${p.slug}/members`, { username, role });
-  for (const r of p.repos) await as.ayse.post(`/repos/${p.slug}`, r);
+const MEMBERS = {
+  portal: [['maint', 'MAINTAINER'], ['dev', 'DEVELOPER'], ['reporter', 'REPORTER']],
+  booking: [['reporter', 'MAINTAINER'], ['maint', 'DEVELOPER']],
+  infra: [['dev', 'MAINTAINER']],
+};
+for (const [key, p] of Object.entries(C.projects)) {
+  await as.pm.post('/projects', { slug: p.slug, name: p.name, description: p.description });
+  for (const [role, memberRole] of MEMBERS[key]) await as.pm.post(`/projects/${p.slug}/members`, { username: P[role].username, role: memberRole });
+  for (const r of Object.values(p.repos)) await as.pm.post(`/repos/${p.slug}`, r);
   console.log(`proje ${p.slug}`);
 }
-await as.mehmet.post('/repos/mehmet', { slug: 'notlar', description: 'Kişisel notlar ve denemeler', initReadme: true });
+await as.dev.post(`/repos/${P.dev.username}`, { ...C.personalRepo, initReadme: true });
 
 // --- git history ----------------------------------------------------------
 const work = mkdtempSync(join(tmpdir(), 'tayyar-demo-'));
-const PEOPLE_GIT = { ayse: 'Ayşe Yılmaz', mehmet: 'Mehmet Kaya', elif: 'Elif Demir', can: 'Can Öztürk' };
 let clock = Date.now() - 21 * 86_400_000;
 
 function repoDir(name) {
   const dir = join(work, name);
   mkdirSync(dir);
-  git(dir, 'ayse', ['init', '-q', '-b', 'main']);
+  git(dir, 'pm', ['init', '-q', '-b', 'main']);
   return dir;
 }
 function git(dir, who, args) {
   const date = new Date(clock).toISOString();
+  const { username, displayName } = P[who];
   const env = {
     PATH: process.env.PATH,
     HOME: work,
     GIT_CONFIG_NOSYSTEM: '1',
     GIT_TERMINAL_PROMPT: '0',
     LC_ALL: 'C',
-    GIT_AUTHOR_NAME: PEOPLE_GIT[who],
-    GIT_AUTHOR_EMAIL: `${who}@example.test`,
-    GIT_COMMITTER_NAME: PEOPLE_GIT[who],
-    GIT_COMMITTER_EMAIL: `${who}@example.test`,
+    GIT_AUTHOR_NAME: displayName,
+    GIT_AUTHOR_EMAIL: `${username}@example.test`,
+    GIT_COMMITTER_NAME: displayName,
+    GIT_COMMITTER_EMAIL: `${username}@example.test`,
     GIT_AUTHOR_DATE: date,
     GIT_COMMITTER_DATE: date,
   };
@@ -168,7 +155,7 @@ function git(dir, who, args) {
   if (r.status !== 0) fail(`git ${args[0]}: ${r.stderr.slice(-400)}`);
   return r.stdout.trim();
 }
-function commit(dir, who, message, files, hours = 5) {
+function commit(dir, who, [message, files], hours = 5) {
   clock += hours * 3_600_000;
   for (const [path, content] of Object.entries(files)) {
     mkdirSync(dirname(join(dir, path)), { recursive: true });
@@ -179,139 +166,91 @@ function commit(dir, who, message, files, hours = 5) {
 }
 function push(dir, who, ns, repo, branch) {
   const url = new URL(`${BASE}/${ns}/${repo}.git`);
-  url.username = who;
+  url.username = P[who].username;
   url.password = tokens[who];
   git(dir, who, ['push', '-q', url.toString(), `${branch}:${branch}`]);
 }
 
-// musteri-portali/web
+// <portal>/web
+const webRepo = portal.repos.web.slug;
 const web = repoDir('web');
-commit(web, 'ayse', 'Proje iskeleti', {
-  'README.md': `# Müşteri Portalı: web\n\nMüşterilerin randevularını ve sonuçlarını gördüğü web ön yüzü.\n\n> Bu depo **demo verisidir**; gerçek bir projeye ait değildir.\n\n## Geliştirme\n\n\`\`\`bash\npnpm install\npnpm dev\n\`\`\`\n\n## Klasörler\n\n| Klasör | İçerik |\n|---|---|\n| \`src/\` | Uygulama kodu |\n| \`docs/\` | Belgeler |\n`,
-  'package.json': `${JSON.stringify({ name: 'musteri-portali-web', version: '0.1.0', private: true, scripts: { dev: 'vite', build: 'vite build', test: 'vitest' } }, null, 2)}\n`,
-  'src/main.ts': `import { createApp } from "./app";\n\ncreateApp({ title: "Müşteri Portalı" }).mount("#app");\n`,
-  'src/app.ts': `export interface AppOptions {\n  title: string;\n}\n\nexport function createApp(options: AppOptions) {\n  return {\n    mount(selector: string) {\n      const el = document.querySelector(selector);\n      if (el) el.textContent = options.title;\n    },\n  };\n}\n`,
-  '.gitignore': 'node_modules/\ndist/\n',
-});
-commit(web, 'mehmet', 'Randevu listesi sayfası', {
-  'src/pages/randevular.ts': `export interface Randevu {\n  id: string;\n  tarih: string;\n  sube: string;\n}\n\nexport function randevuSatiri(r: Randevu): string {\n  return \`\${r.tarih} · \${r.sube}\`;\n}\n`,
-});
-commit(web, 'elif', 'Tarih biçimi Türkçe', {
-  'src/format.ts': `const fmt = new Intl.DateTimeFormat("tr-TR", { dateStyle: "long", timeStyle: "short" });\n\nexport const tarih = (iso: string) => fmt.format(new Date(iso));\n`,
-});
-commit(web, 'mehmet', 'Kurulum belgesi', { 'docs/kurulum.md': `# Kurulum\n\n1. Depoyu klonlayın.\n2. \`pnpm install\` çalıştırın.\n3. \`pnpm dev\` ile başlatın.\n` });
-push(web, 'ayse', 'musteri-portali', 'web', 'main');
-git(web, 'mehmet', ['checkout', '-q', '-b', 'ozellik/giris-ekrani']);
-commit(web, 'mehmet', 'Giriş formu', {
-  'src/pages/giris.ts': `export async function girisYap(kullanici: string, parola: string): Promise<boolean> {\n  const res = await fetch("/api/oturum", {\n    method: "POST",\n    headers: { "Content-Type": "application/json" },\n    body: JSON.stringify({ kullanici, parola }),\n  });\n  return res.ok;\n}\n`,
-});
-commit(web, 'mehmet', 'Hatalı girişte mesaj göster', {
-  'src/pages/giris.ts': `export async function girisYap(kullanici: string, parola: string): Promise<{ ok: boolean; mesaj?: string }> {\n  const res = await fetch("/api/oturum", {\n    method: "POST",\n    headers: { "Content-Type": "application/json" },\n    body: JSON.stringify({ kullanici, parola }),\n  });\n  return res.ok ? { ok: true } : { ok: false, mesaj: "Kullanıcı adı veya parola hatalı." };\n}\n`,
-}, 2);
-push(web, 'mehmet', 'musteri-portali', 'web', 'ozellik/giris-ekrani');
-git(web, 'mehmet', ['checkout', '-q', 'main']);
-git(web, 'mehmet', ['checkout', '-q', '-b', 'ozellik/koyu-tema']);
-commit(web, 'mehmet', 'Koyu tema renkleri', {
-  'src/theme.css': `:root {\n  --zemin: #ffffff;\n  --yazi: #0b2547;\n}\n\n@media (prefers-color-scheme: dark) {\n  :root {\n    --zemin: #071a33;\n    --yazi: #e6edf6;\n  }\n}\n`,
-});
-push(web, 'mehmet', 'musteri-portali', 'web', 'ozellik/koyu-tema');
+commit(web, 'pm', C.web.init);
+commit(web, 'dev', C.web.list);
+commit(web, 'maint', C.web.dates);
+commit(web, 'dev', C.web.setupDoc);
+push(web, 'pm', portal.slug, webRepo, 'main');
+git(web, 'dev', ['checkout', '-q', '-b', C.web.loginBranch]);
+commit(web, 'dev', C.web.loginForm);
+commit(web, 'dev', C.web.loginError, 2);
+push(web, 'dev', portal.slug, webRepo, C.web.loginBranch);
+git(web, 'dev', ['checkout', '-q', 'main']);
+git(web, 'dev', ['checkout', '-q', '-b', C.web.themeBranch]);
+commit(web, 'dev', C.web.theme);
+push(web, 'dev', portal.slug, webRepo, C.web.themeBranch);
 
-// musteri-portali/api
+// <portal>/api
+const apiRepo = portal.repos.api.slug;
 const api = repoDir('api');
-commit(api, 'elif', 'Servis iskeleti', {
-  'README.md': `# Müşteri Portalı: API\n\nPortalın sunucu tarafı. **Demo verisi.**\n`,
-  'src/server.ts': `import { createServer } from "node:http";\n\ncreateServer((req, res) => {\n  res.setHeader("Content-Type", "application/json");\n  res.end(JSON.stringify({ durum: "çalışıyor" }));\n}).listen(8080);\n`,
-});
-commit(api, 'elif', 'Sağlık kontrolü uç noktası', {
-  'src/health.ts': `export function saglik() {\n  return { durum: "çalışıyor", zaman: new Date().toISOString() };\n}\n`,
-});
-push(api, 'elif', 'musteri-portali', 'api', 'main');
-git(api, 'elif', ['checkout', '-q', '-b', 'ozellik/randevu-ucu']);
-commit(api, 'elif', 'Randevu listesi uç noktası (taslak)', {
-  'src/randevular.ts': `export interface Randevu {\n  id: string;\n  tarih: string;\n}\n\nexport function randevular(): Randevu[] {\n  return [];\n}\n`,
-});
-push(api, 'elif', 'musteri-portali', 'api', 'ozellik/randevu-ucu');
+commit(api, 'maint', C.api.init);
+commit(api, 'maint', C.api.health);
+push(api, 'maint', portal.slug, apiRepo, 'main');
+git(api, 'maint', ['checkout', '-q', '-b', C.api.branch]);
+commit(api, 'maint', C.api.draft);
+push(api, 'maint', portal.slug, apiRepo, C.api.branch);
 
-// randevu/sunucu
-const sunucu = repoDir('sunucu');
-commit(sunucu, 'can', 'İlk sürüm', {
-  'README.md': `# Randevu servisi\n\nŞubelerin randevu takvimini yönetir. **Demo verisi.**\n`,
-  'src/takvim.ts': `export function bosSaatler(dolu: string[], tum: string[]): string[] {\n  return tum.filter((s) => !dolu.includes(s));\n}\n`,
-});
-commit(sunucu, 'can', 'Takvim testleri', {
-  'src/takvim.test.ts': `import { bosSaatler } from "./takvim.ts";\n\nif (bosSaatler(["09:00"], ["09:00", "10:00"]).join() !== "10:00") throw new Error("boş saatler yanlış");\nconsole.log("\\x1b[32m✓ takvim testleri geçti\\x1b[0m");\n`,
-});
+// <booking>/server
+const serverRepo = booking.repos.server.slug;
+const server = repoDir('server');
+commit(server, 'reporter', C.server.init);
+commit(server, 'reporter', C.server.tests);
 // Phase 12: CI runs the test on every push (a runner must be connected; otherwise the run waits in the queue).
-commit(sunucu, 'can', 'CI: takvim testleri her push\'ta', {
-  '.tayyar/ci.yml': `on: [push, pull_request]\n\njobs:\n  test:\n    image: node:22-alpine\n    timeout: 10\n    steps:\n      - name: Takvim testleri\n        run: node --experimental-strip-types src/takvim.test.ts\n`,
-});
-push(sunucu, 'can', 'randevu', 'sunucu', 'main');
+commit(server, 'reporter', C.server.ci);
+push(server, 'reporter', booking.slug, serverRepo, 'main');
 rmSync(work, { recursive: true, force: true });
 
 // --- issues (Phase 11) ----------------------------------------------------------
-const W = '/repos/musteri-portali/web';
-await as.elif.post(`${W}/labels/suggested`);
-await as.elif.post(`${W}/labels`, { name: 'erişilebilirlik', color: '#5319e7', description: 'Ekran okuyucu, kontrast, klavye' });
-/** can (REPORTER) reports; elif (MAINTAINER) labels and assigns. */
-async function issue(by, title, body, { labels = [], assignees = [] } = {}) {
+const W = `/repos/${portal.slug}/${webRepo}`;
+const L = C.labels;
+await as.maint.post(`${W}/labels/suggested`);
+await as.maint.post(`${W}/labels`, C.extraLabel);
+/** The reporter (REPORTER) reports; the maintainer labels and assigns. */
+async function issue(by, [title, body], { labels = [], assignees = [] } = {}) {
   const created = await as[by].post(`${W}/issues`, { title, body });
-  if (labels.length) await as.elif.call('PUT', `${W}/issues/${created.number}/labels`, { labels });
-  if (assignees.length) await as.elif.call('PUT', `${W}/issues/${created.number}/assignees`, { usernames: assignees });
+  if (labels.length) await as.maint.call('PUT', `${W}/issues/${created.number}/labels`, { labels });
+  if (assignees.length) await as.maint.call('PUT', `${W}/issues/${created.number}/assignees`, { usernames: assignees.map((r) => P[r].username) });
   return created.number;
 }
-const loginBug = await issue(
-  'can',
-  'Hatalı parolada mesaj görünmüyor',
-  '## Adımlar\n\n1. Giriş ekranını açın\n2. Yanlış parola girin\n3. **Giriş** düğmesine basın\n\n**Beklenen:** "Kullanıcı adı veya parola hatalı" mesajı\n**Olan:** Sayfa hiçbir şey söylemiyor',
-  { labels: ['hata'], assignees: ['mehmet'] },
-);
-const contrast = await issue('can', 'Koyu temada açıklama yazıları okunmuyor', 'Koyu temada gri yazılar arka planla karışıyor. Kontrast oranı 3:1 civarında.', {
-  labels: ['hata', 'erişilebilirlik'],
-  assignees: ['mehmet'],
-});
-const dates = await issue('mehmet', 'Tarihler gün.ay.yıl biçiminde gösterilsin', 'Randevu listesinde tarihler `2026-03-14` gibi görünüyor; `14.03.2026` olmalı.', { labels: ['iyileştirme'], assignees: ['elif'] });
-await as.elif.post(`${W}/issues/${dates}/comments`, { body: 'Sürüm 1.0.0 ile geldi, kapatıyorum.' });
-await as.elif.post(`${W}/issues/${dates}/close`, { closeReason: 'completed' });
-const ie = await issue('can', 'Internet Explorer 11 desteği', 'Bazı şubelerde eski bilgisayarlar var; portal açılmıyor.', { labels: ['soru'] });
-await as.elif.post(`${W}/issues/${ie}/comments`, { body: 'IE 11 artık desteklenmiyor; şubelere güncel tarayıcı kurulumu planlandı.' });
-await as.elif.post(`${W}/issues/${ie}/close`, { closeReason: 'not_planned' });
-await issue('mehmet', 'Kurulum belgesine HTTPS sertifikası adımı eklensin', 'Yeni geliştiriciler yerel sertifikayı nasıl kuracaklarını bilmiyor.', { labels: ['belgeler'] });
-await as.can.post(`${W}/issues/${contrast}/comments`, { body: 'Ekran görüntüsü için ekip kanalına bakabilirsiniz; özellikle tarih satırları zor okunuyor.' });
-console.log('issue\'lar musteri-portali/web');
+const I = C.issues;
+const loginBug = await issue('reporter', I.loginBug, { labels: [L.bug], assignees: ['dev'] });
+const contrast = await issue('reporter', I.contrast, { labels: [L.bug, C.extraLabel.name], assignees: ['dev'] });
+const dates = await issue('dev', I.dates, { labels: [L.enhancement], assignees: ['maint'] });
+await as.maint.post(`${W}/issues/${dates}/comments`, { body: I.datesDone });
+await as.maint.post(`${W}/issues/${dates}/close`, { closeReason: 'completed' });
+const ie = await issue('reporter', I.ie, { labels: [L.question] });
+await as.maint.post(`${W}/issues/${ie}/comments`, { body: I.ieAnswer });
+await as.maint.post(`${W}/issues/${ie}/close`, { closeReason: 'not_planned' });
+await issue('dev', I.https, { labels: [L.documentation] });
+await as.reporter.post(`${W}/issues/${contrast}/comments`, { body: I.contrastComment });
+console.log(`issue'lar ${portal.slug}/${webRepo}`);
 
 // --- pull requests, reviews, releases ----------------------------------------
-const pr1 = await as.mehmet.post(`${W}/pulls`, {
-  title: 'Giriş ekranı',
-  body: `Kullanıcı adı ve parolayla giriş formunu ekler.\n\n- [x] Form\n- [x] Hatalı girişte mesaj\n- [ ] Parolamı unuttum bağlantısı (ayrı PR)\n\nFixes #${loginBug}`,
-  source: 'ozellik/giris-ekrani',
-  target: 'main',
-});
-await as.mehmet.call('PUT', `${W}/pulls/${pr1.number}/reviewers`, { usernames: ['elif'], required: ['elif'] });
-const head1 = (await as.elif.get(`${W}/pulls/${pr1.number}`)).headOid;
-await as.elif.post(`${W}/pulls/${pr1.number}/reviews`, { action: 'approve', body: 'Güzel olmuş, hata mesajı da anlaşılır. 👍', expectedHeadOid: head1 });
-await as.elif.post(`${W}/pulls/${pr1.number}/merge`, { method: 'merge', expectedHeadOid: head1 });
+const R = C.pulls;
+const pr1 = await as.dev.post(`${W}/pulls`, { title: R.login.title, body: R.login.body(loginBug), source: C.web.loginBranch, target: 'main' });
+await as.dev.call('PUT', `${W}/pulls/${pr1.number}/reviewers`, { usernames: [P.maint.username], required: [P.maint.username] });
+const head1 = (await as.maint.get(`${W}/pulls/${pr1.number}`)).headOid;
+await as.maint.post(`${W}/pulls/${pr1.number}/reviews`, { action: 'approve', body: R.loginApproval, expectedHeadOid: head1 });
+await as.maint.post(`${W}/pulls/${pr1.number}/merge`, { method: 'merge', expectedHeadOid: head1 });
 
-const pr2 = await as.mehmet.post(`${W}/pulls`, {
-  title: 'Koyu tema desteği',
-  body: `İşletim sistemi koyu temadaysa portal da koyu açılır.\n\nCloses #${contrast}`,
-  source: 'ozellik/koyu-tema',
-  target: 'main',
-});
-await as.mehmet.call('PUT', `${W}/pulls/${pr2.number}/reviewers`, { usernames: ['elif'], required: [] });
-const head2 = (await as.elif.get(`${W}/pulls/${pr2.number}`)).headOid;
-await as.elif.post(`${W}/pulls/${pr2.number}/reviews`, { action: 'request_changes', body: 'Kontrast yeterli değil gibi; `--yazi` rengini biraz açalım mı?', expectedHeadOid: head2 });
-await as.mehmet.post(`${W}/pulls/${pr2.number}/comments`, { body: 'Haklısın, bakıyorum. Erişilebilirlik kontrolünden de geçireceğim.' });
+const pr2 = await as.dev.post(`${W}/pulls`, { title: R.theme.title, body: R.theme.body(contrast), source: C.web.themeBranch, target: 'main' });
+await as.dev.call('PUT', `${W}/pulls/${pr2.number}/reviewers`, { usernames: [P.maint.username], required: [] });
+const head2 = (await as.maint.get(`${W}/pulls/${pr2.number}`)).headOid;
+await as.maint.post(`${W}/pulls/${pr2.number}/reviews`, { action: 'request_changes', body: R.themeChanges, expectedHeadOid: head2 });
+await as.dev.post(`${W}/pulls/${pr2.number}/comments`, { body: R.themeReply });
 
-await as.elif.post('/repos/musteri-portali/api/pulls', {
-  title: 'Randevu listesi uç noktası',
-  body: 'Henüz taslak: veritabanı bağlantısı sonraki adımda.',
-  source: 'ozellik/randevu-ucu',
-  target: 'main',
-  draft: true,
-});
-await as.ayse.post(`${W}/releases`, { tagName: 'v1.0.0', target: 'main', title: 'Sürüm 1.0.0', notes: '## Yenilikler\n\n- Randevu listesi\n- Giriş ekranı\n- Türkçe tarih biçimi' });
-await as.can.post('/repos/randevu/sunucu/releases', { tagName: 'v0.1.0', target: 'main', title: 'İlk deneme sürümü', notes: 'Takvimde boş saatleri bulur.', prerelease: true });
+await as.maint.post(`/repos/${portal.slug}/${apiRepo}/pulls`, { title: R.draft.title, body: R.draft.body, source: C.api.branch, target: 'main', draft: true });
+await as.pm.post(`${W}/releases`, { tagName: 'v1.0.0', target: 'main', ...C.releases.web });
+await as.reporter.post(`/repos/${booking.slug}/${serverRepo}/releases`, { tagName: 'v0.1.0', target: 'main', ...C.releases.server, prerelease: true });
 
-const burak = users.burak;
-await admin.post(`/admin/users/${burak.id}/suspend`, { reason: 'Demo: ayrılan çalışan' });
-console.log('seed-demo: tamam. Kullanıcılar: ayse, mehmet, elif, can (aktif), zeynep (davet bekliyor), burak (askıda).');
+await admin.post(`/admin/users/${users.suspended.id}/suspend`, { reason: C.suspendReason });
+const name = (role) => P[role].username;
+console.log(`seed-demo: tamam. Kullanıcılar: ${ACTIVE.map(name).join(', ')} (aktif), ${name('invited')} (davet bekliyor), ${name('suspended')} (askıda).`);

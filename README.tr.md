@@ -4,7 +4,7 @@
 
 [English](README.md) · [Geliştirme kılavuzu](docs/development/DEVELOPMENT.md) · [Kurulum](docs/operations/INSTALL.md) · [Mimari](docs/architecture/SYSTEM_ARCHITECTURE.md)
 
-![Repo sayfası](docs/screenshots/repository.png)
+![Repo sayfası](docs/screenshots/tr/repository.png)
 
 > **Durum: 1.0 öncesi.** Aşağıdaki özellikler yazıldı ve test edildi; kurulum boş bir sunucuda prova edildi. Ancak proje henüz canlıda çalışmadı. Arayüz Türkçedir; İngilizce arayüz planlanıyor. Tasarım belgelerinin çoğu Türkçedir.
 
@@ -35,11 +35,11 @@ Bugün fork, webhook, paket deposu ya da SSO gerekiyorsa Gitea, Forgejo ya da Gi
 
 | Pull request | İnceleme |
 | --- | --- |
-| ![Pull request](docs/screenshots/pull-request.png) | ![Değişen dosyalar](docs/screenshots/review.png) |
+| ![Pull request](docs/screenshots/tr/pull-request.png) | ![Değişen dosyalar](docs/screenshots/tr/review.png) |
 
 Uygulama içi kılavuz, yeni kullanıcıyı ilk girişten ilk push'a kadar götürür:
 
-![Yardım](docs/screenshots/help.png)
+![Yardım](docs/screenshots/tr/help.png)
 
 ## Nasıl kuruldu
 
@@ -75,7 +75,7 @@ pnpm stack:up                 # nginx + web + api + git-ssh + postgres
 pnpm admin:create --username admin --email admin@example.com --name "Admin"
 ```
 
-Son komutun yazdırdığı aktivasyon bağlantısını açın, parolanızı belirleyin ve http://127.0.0.1:8080 adresinden giriş yapın. `pnpm db:seed:demo` demo kullanıcılar, projeler ve repolar ekler. Ayrıntılar [geliştirme kılavuzunda](docs/development/DEVELOPMENT.md); gerçek sunucu için [kurulum kılavuzunu](docs/operations/INSTALL.md) izleyin (TLS, dosyadan secret'lar, güvenlik duvarı, yedekler).
+Son komutun yazdırdığı aktivasyon bağlantısını açın, parolanızı belirleyin ve http://127.0.0.1:8080 adresinden giriş yapın. `pnpm db:seed:demo` demo kullanıcılar, projeler ve repolar ekler (`DEMO_LOCALE=en` ile İngilizce içerik). Ayrıntılar [geliştirme kılavuzunda](docs/development/DEVELOPMENT.md); gerçek sunucu için [kurulum kılavuzunu](docs/operations/INSTALL.md) izleyin (TLS, dosyadan secret'lar, güvenlik duvarı, yedekler).
 
 ## Testler
 

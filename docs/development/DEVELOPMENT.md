@@ -286,7 +286,7 @@ A repository can publish a static site (HTML, CSS, JavaScript, images) at its ow
 | `pnpm db:migrate` / `pnpm db:deploy` | `prisma migrate dev` / `prisma migrate deploy` |
 | `pnpm db:generate` | `prisma generate` |
 | `pnpm db:drift` | fail if `schema.prisma` and the migrations disagree |
-| `pnpm db:seed:demo` | made-up demo users, projects, repositories with git history, issues with labels, pull requests (one closes an issue) and releases for a development installation, through the running dev stack: `DEMO_ADMIN_LOGIN=… DEMO_ADMIN_PASSWORD=… pnpm db:seed:demo` (needs an empty database and an ACTIVE ADMIN, so `MFA_ENFORCE=false`; refuses production and non-local URLs; ADR-054) |
+| `pnpm db:seed:demo` | made-up demo users, projects, repositories with git history, issues with labels, pull requests (one closes an issue) and releases for a development installation, through the running dev stack: `DEMO_ADMIN_LOGIN=… DEMO_ADMIN_PASSWORD=… pnpm db:seed:demo` (needs a database without that set's users and an ACTIVE ADMIN, so `MFA_ENFORCE=false`; refuses production and non-local URLs; ADR-054). `DEMO_LOCALE=en` gives the English set (other names, English account language; content in `scripts/demo-content.mjs`), which can sit next to the Turkish one; the README screenshots use it |
 | `pnpm admin:create` | create the first `ADMIN` (see above) |
 | `pnpm stack:up` / `pnpm stack:down` | full stack behind Nginx on 127.0.0.1:8080 |
 | `pnpm mail:up` | Mailpit for development: SMTP on 127.0.0.1:1025, web UI on http://127.0.0.1:8025; no real mail leaves |
