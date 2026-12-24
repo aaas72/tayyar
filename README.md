@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/ensarsnr/tayyar/actions/workflows/ci.yml/badge.svg)](https://github.com/ensarsnr/tayyar/actions/workflows/ci.yml) [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue)](LICENSE)
 
-A self-hosted Git platform for teams that are not full of developers: repositories, pull requests, code review, built-in CI, static sites and one-command deployment, on your own server.
+A self-hosted Git platform that is easy to connect to: one command sets up a computer for git, one command makes a server deploy a branch. Repositories, pull requests, code review, built-in CI and static sites, on your own server.
 
 [Türkçe](README.tr.md) · [Development guide](docs/development/DEVELOPMENT.md) · [Installation](docs/operations/INSTALL.md) · [Architecture](docs/architecture/SYSTEM_ARCHITECTURE.md)
 
@@ -12,7 +12,7 @@ A self-hosted Git platform for teams that are not full of developers: repositori
 
 ## Why another Git platform
 
-Tayyar was built for a company where most people who write code are not software engineers. Two things shaped it:
+Two things shaped Tayyar:
 
 - **Git should not be the hard part.** **Connect your computer** gives a one-line command that sets the git identity and stores an access key, so nobody copies tokens or edits git config. **Connect a server** does the same for deployment: paste one command on a VPS and the server follows a branch.
 - **The company keeps its code.** One server, one database, no external services, no telemetry. Vulnerability data is matched locally; package lists never leave the server.

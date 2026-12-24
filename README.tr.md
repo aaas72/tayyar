@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/ensarsnr/tayyar/actions/workflows/ci.yml/badge.svg)](https://github.com/ensarsnr/tayyar/actions/workflows/ci.yml) [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue)](LICENSE)
 
-Çoğu çalışanı yazılımcı olmayan ekipler için, kendi sunucunuza kurduğunuz bir Git platformu: repolar, pull request'ler, kod incelemesi, dahili CI, statik siteler ve tek komutla yayın.
+Kendi sunucunuza kurduğunuz, bağlanması kolay bir Git platformu: bilgisayarınızı tek komutla git'e bağlarsınız, bir sunucuyu tek komutla bir dalı yayınlar hâle getirirsiniz. Repolar, pull request'ler, kod incelemesi, dahili CI ve statik siteler, kendi sunucunuzda.
 
 [English](README.md) · [Geliştirme kılavuzu](docs/development/DEVELOPMENT.md) · [Kurulum](docs/operations/INSTALL.md) · [Mimari](docs/architecture/SYSTEM_ARCHITECTURE.md)
 
@@ -12,7 +12,7 @@
 
 ## Neden bir Git platformu daha
 
-Tayyar, kod yazanların çoğunun yazılım mühendisi olmadığı bir şirket için yazıldı. İki ilke belirleyici oldu:
+Tayyar'ı iki ilke şekillendirdi:
 
 - **Zor olan kısım Git olmamalı.** "Bilgisayarını bağla" tek satırlık bir komut verir: git kimliğini ayarlar ve erişim anahtarını kaydeder; kimse token kopyalamaz, git ayarı düzenlemez. "Sunucu bağla" aynısını yayın için yapar: komutu bir VPS'e yapıştırırsınız, sunucu seçtiğiniz dalı izler.
 - **Kod şirkette kalır.** Tek sunucu, tek veritabanı; dış servis ve telemetri yok. Güvenlik açığı verisi yerelde eşleştirilir; paket listeleri sunucudan çıkmaz.
