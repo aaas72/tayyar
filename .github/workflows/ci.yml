@@ -136,12 +136,17 @@ jobs:
           tls="$RUNNER_TEMP/tls"; mkdir -p "$tls"
           openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 1 -subj /CN=ci -keyout "$tls/key" -out "$tls/cert"
           chmod 644 "$tls/key"
+          # The same files and Pages settings as the nginx service in docker-compose.prod.yml.
           docker run --rm --add-host api:127.0.0.1 --add-host web:127.0.0.1 \
+            -e PAGES_DOMAIN=pages.ci.test -e NGINX_ENVSUBST_OUTPUT_DIR=/tmp -e NGINX_ENVSUBST_FILTER=^PAGES_ \
             -v "$PWD/infrastructure/nginx/nginx.prod.conf:/etc/nginx/nginx.conf:ro" \
             -v "$PWD/infrastructure/nginx/tayyar/http.conf:/etc/nginx/tayyar/http.conf:ro" -v "$PWD/infrastructure/nginx/tayyar/headers.conf:/etc/nginx/tayyar/headers.conf:ro" -v "$PWD/infrastructure/nginx/tayyar/locations.conf:/etc/nginx/tayyar/locations.conf:ro" \
+            -v "$PWD/infrastructure/nginx/tayyar/tls.conf:/etc/nginx/tayyar/tls.conf:ro" -v "$PWD/infrastructure/nginx/tayyar/pages.conf:/etc/nginx/tayyar/pages.conf:ro" \
+            -v "$PWD/infrastructure/nginx/templates/pages.prod.conf.template:/etc/nginx/templates/pages.conf.template:ro" \
             -v "$PWD/infrastructure/nginx/redirect.conf:/etc/nginx/tayyar/redirect.conf:ro" \
             -v "$PWD/infrastructure/nginx/allowlist.example.conf:/etc/nginx/tayyar/allowlist.conf:ro" \
             -v "$tls/cert:/run/secrets/tls_cert:ro" -v "$tls/key:/run/secrets/tls_key:ro" \
+            -v "$tls/cert:/run/secrets/pages_tls_cert:ro" -v "$tls/key:/run/secrets/pages_tls_key:ro" \
             nginxinc/nginx-unprivileged:alpine@sha256:b5047b9b76845eac124358373c6852377c52e4b05834a47647e955dd91cb8f1e nginx -t
 
       - name: Images run as non-root
