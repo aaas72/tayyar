@@ -51,6 +51,8 @@ x-api-env: &api-env
   API_INTERNAL_HOST: api-internal
   API_INTERNAL_PORT: "3101"
   GIT_SSH_URL: ${GIT_SSH_URL:-}
+  # Language of e-mails and server messages for people without one (ADR-084/085).
+  TAYYAR_DEFAULT_LOCALE: ${TAYYAR_DEFAULT_LOCALE:-en}
   AUDIT_ANCHOR_FILE: /srv/audit/anchors.jsonl
   ALERT_BACKUP_MAX_AGE_HOURS: ${ALERT_BACKUP_MAX_AGE_HOURS:-26}
   SMTP_HOST: ${SMTP_HOST:-}
@@ -284,7 +286,7 @@ services:
     networks: [app]
     environment:
       # interface language for people who have not chosen one (ADR-084): tr | en
-      TAYYAR_DEFAULT_LOCALE: ${TAYYAR_DEFAULT_LOCALE:-tr}
+      TAYYAR_DEFAULT_LOCALE: ${TAYYAR_DEFAULT_LOCALE:-en}
     <<: *hardening
     tmpfs:
       - /tmp

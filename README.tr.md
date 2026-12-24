@@ -6,7 +6,7 @@
 
 ![Repo sayfası](docs/screenshots/tr/repository.png)
 
-> **Durum: 1.0 öncesi.** Aşağıdaki özellikler yazıldı ve test edildi; kurulum boş bir sunucuda prova edildi. Ancak proje henüz canlıda çalışmadı. Arayüz Türkçedir; İngilizce arayüz planlanıyor. Tasarım belgelerinin çoğu Türkçedir.
+> **Durum: 1.0 öncesi.** Aşağıdaki özellikler yazıldı ve test edildi; kurulum boş bir sunucuda prova edildi. Ancak proje henüz canlıda çalışmadı. Arayüz İngilizce ve Türkçedir: herkes kendi dilini seçer, e-postalar ve sunucu mesajları da o dilde gelir. Yeni bir kurulum İngilizce açılır; Türkçe konuşan bir ekip için `TAYYAR_DEFAULT_LOCALE=tr` ayarlayın. Tasarım belgeleri İngilizcedir.
 
 ## Neden bir Git platformu daha
 

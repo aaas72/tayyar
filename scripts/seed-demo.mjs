@@ -27,9 +27,9 @@ const adminLogin = process.env.DEMO_ADMIN_LOGIN;
 const adminPassword = process.env.DEMO_ADMIN_PASSWORD;
 const LOCALE = process.env.DEMO_LOCALE ?? 'tr';
 if (LOCALE !== 'tr' && LOCALE !== 'en') fail(`DEMO_LOCALE must be tr or en: ${LOCALE}`);
-if (!adminLogin || !adminPassword) fail('DEMO_ADMIN_LOGIN ve DEMO_ADMIN_PASSWORD gerekli.');
-if (process.env.NODE_ENV === 'production') fail('Demo verisi üretimde oluşturulmaz.');
-if (!/^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(BASE)) fail(`Yalnızca yerel kurulum: ${BASE}`);
+if (!adminLogin || !adminPassword) fail('DEMO_ADMIN_LOGIN and DEMO_ADMIN_PASSWORD are required.');
+if (process.env.NODE_ENV === 'production') fail('Demo data is never created in production.');
+if (!/^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(BASE)) fail(`Local installations only: ${BASE}`);
 
 function fail(message) {
   console.error(`seed-demo: ${message}`);
@@ -44,7 +44,7 @@ async function fetchPatiently(url, init) {
     const res = await fetch(url, init);
     if (res.status !== 429 || attempt === 8) return res;
     const wait = Number(res.headers.get('retry-after') ?? 15);
-    console.log(`  hız sınırı, ${wait} sn bekleniyor…`);
+    console.log(`  rate limited, waiting ${wait} s…`);
     await sleep(wait * 1000);
   }
 }
@@ -53,9 +53,9 @@ async function fetchPatiently(url, init) {
 async function session(login, password) {
   const headers = { Origin: BASE, 'Content-Type': 'application/json' };
   const res = await fetchPatiently(`${BASE}/api/v1/auth/login`, { method: 'POST', headers, body: JSON.stringify({ login, password }) });
-  if (!res.ok) fail(`${login} giriş yapamadı (${res.status}).`);
+  if (!res.ok) fail(`${login} could not sign in (${res.status}).`);
   const body = await res.json();
-  if (body.status !== 'ACTIVE') fail(`${login} oturumu ${body.status}; geliştirmede MFA_ENFORCE=false ile çalıştırın (ADR-052).`);
+  if (body.status !== 'ACTIVE') fail(`${login} session is ${body.status}; in development run with MFA_ENFORCE=false (ADR-052).`);
   const cookie = res.headers.get('set-cookie').split(';')[0];
   const info = await (await fetch(`${BASE}/api/v1/auth/session`, { headers: { Cookie: cookie } })).json();
   const auth = { ...headers, Cookie: cookie, 'X-CSRF-Token': info.csrfToken };
@@ -75,7 +75,7 @@ const booking = C.projects.booking;
 const admin = await session(adminLogin, adminPassword);
 const exists = await admin.call('GET', `/projects/${portal.slug}`, undefined, { ok: [404] });
 if (exists.status === 200) {
-  console.log(`seed-demo: demo verisi zaten var (${portal.slug}); bir şey yapılmadı.`);
+  console.log(`seed-demo: the demo data is already there (${portal.slug}); nothing done.`);
   process.exit(0);
 }
 
@@ -88,16 +88,16 @@ for (const [role, p] of Object.entries(P)) {
     { username: p.username, email: `${p.username}@example.test`, displayName: p.displayName, systemRole: p.systemRole, delivery: 'link' },
     { ok: [409] },
   );
-  if (created.status === 409) fail(`${p.username} kullanıcısı zaten var; demo verisi boş bir veritabanı ister.`);
+  if (created.status === 409) fail(`user ${p.username} already exists; the demo data needs a database without these users.`);
   const { user, link } = created.body;
   if (role !== 'invited') {
     const password = randomBytes(18).toString('base64url');
     const token = new URL(link.url).hash.replace(/^#token=/, '');
     const r = await fetchPatiently(`${BASE}/api/v1/auth/password/reset`, { method: 'POST', headers: { Origin: BASE, 'Content-Type': 'application/json' }, body: JSON.stringify({ token, newPassword: password }) });
-    if (!r.ok) fail(`${p.username} parolası belirlenemedi (${r.status}).`);
+    if (!r.ok) fail(`could not set the password of ${p.username} (${r.status}).`);
     users[role] = { ...user, password };
   }
-  console.log(`kullanıcı ${p.username}`);
+  console.log(`user ${p.username}`);
 }
 
 const ACTIVE = ['pm', 'dev', 'maint', 'reporter'];
@@ -121,7 +121,7 @@ for (const [key, p] of Object.entries(C.projects)) {
   await as.pm.post('/projects', { slug: p.slug, name: p.name, description: p.description });
   for (const [role, memberRole] of MEMBERS[key]) await as.pm.post(`/projects/${p.slug}/members`, { username: P[role].username, role: memberRole });
   for (const r of Object.values(p.repos)) await as.pm.post(`/repos/${p.slug}`, r);
-  console.log(`proje ${p.slug}`);
+  console.log(`project ${p.slug}`);
 }
 await as.dev.post(`/repos/${P.dev.username}`, { ...C.personalRepo, initReadme: true });
 
@@ -231,7 +231,7 @@ await as.maint.post(`${W}/issues/${ie}/comments`, { body: I.ieAnswer });
 await as.maint.post(`${W}/issues/${ie}/close`, { closeReason: 'not_planned' });
 await issue('dev', I.https, { labels: [L.documentation] });
 await as.reporter.post(`${W}/issues/${contrast}/comments`, { body: I.contrastComment });
-console.log(`issue'lar ${portal.slug}/${webRepo}`);
+console.log(`issues ${portal.slug}/${webRepo}`);
 
 // --- pull requests, reviews, releases ----------------------------------------
 const R = C.pulls;
@@ -253,4 +253,4 @@ await as.reporter.post(`/repos/${booking.slug}/${serverRepo}/releases`, { tagNam
 
 await admin.post(`/admin/users/${users.suspended.id}/suspend`, { reason: C.suspendReason });
 const name = (role) => P[role].username;
-console.log(`seed-demo: tamam. Kullanıcılar: ${ACTIVE.map(name).join(', ')} (aktif), ${name('invited')} (davet bekliyor), ${name('suspended')} (askıda).`);
+console.log(`seed-demo: done. Users: ${ACTIVE.map(name).join(', ')} (active), ${name('invited')} (invited), ${name('suspended')} (suspended).`);

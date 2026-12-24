@@ -11,7 +11,7 @@ afterEach(() => {
 const COMMAND = "curl -fsSL https://git.example.test/api/v1/connect/AbCdEfGhIjKlMnOpQrStUvWx | sh";
 const LINK = { command: COMMAND, url: "https://git.example.test/api/v1/connect/AbCdEfGhIjKlMnOpQrStUvWx", expiresAt: new Date(Date.now() + 600_000).toISOString() };
 
-/** "Bilgisayarını bağla" (ADR-080). */
+/** "Connect your computer" (ADR-080). */
 describe("ConnectComputer", () => {
   it("issues a one-time command and shows it with the steps, the limits and a copy button", async () => {
     const calls = mockApi({ "POST /api/v1/user/device-links": { status: 201, body: LINK } });

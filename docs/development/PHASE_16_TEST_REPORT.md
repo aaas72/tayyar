@@ -1,97 +1,97 @@
-# Faz 16 Test Raporu: Tarayıcıdan dosya düzenleme ve yükleme
+# Phase 16 Test Report: Editing and uploading files in the browser
 
-> **Tarih:** 2026-12-13 · **Kapsam:** P16-01 – P16-08 ([plan](PHASE_16_IMPLEMENTATION_PLAN.md), [ADR-067](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-067), GitHub issue #2) · **Durum:** Ürün sahibi onayladı (2026-12-13)
+> **Date:** 2026-12-13 · **Scope:** P16-01 – P16-08 ([plan](PHASE_16_IMPLEMENTATION_PLAN.md), [ADR-067](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-067), GitHub issue #2) · **Status:** Approved by the product owner (2026-12-13)
 
-## 1. Özet
+## 1. Summary
 
-Push yetkisi olan kişi, küçük değişiklikleri klonlamadan tarayıcıda yapabiliyor. Her kayıt kullanıcının adıyla tek bir commit oluyor.
+A person with push permission can make small changes in the browser without cloning. Every save becomes a single commit in the user's name.
 
-- **Dosya görünümünde:**
-  - **Düzenle** (kalem): satır numaralı sade editör (bağımlılık eklenmedi), Markdown için **Önizleme**, kendi satır diff'iyle **Değişiklikler** sekmesi. Bu diff mevcut diff görünümüyle çiziliyor.
-  - Üstteki yol değiştirilince dosya yeniden adlandırılıyor ya da taşınıyor.
-  - **Sil** (çöp kutusu).
-- **Klasör görünümünde:** **Dosya ekle ▾** menüsünde *Yeni dosya oluştur* ve *Dosya yükle*.
-  - Yükleme sürükle-bırakla, dosya ya da klasör seçerek yapılıyor; klasör yapısı korunuyor.
-  - Liste, sınır uyarılarıyla geliyor.
-  - Boş repo ilk sayfada iki düğmeyi de sunuyor.
-- **Commit penceresi:** **Değişiklikleri kaydet…** düğmesi tarayıcının kendi `<dialog>` öğesini açıyor.
-  - Alanlar: mesaj (öneriyle), açıklama, hedef.
-  - Hedef seçenekleri: doğrudan dal ya da yeni dal (`<kullanıcı>-patch-<n>`) + pull request.
-  - Korumalı dalda doğrudan seçenek kapalı ve nedeni yazıyor.
-  - Kaydedilmemiş değişiklikte sayfadan çıkmadan önce soruluyor.
+- **In the file view:**
+  - **Edit** (pencil): a plain editor with line numbers (no dependency added), **Preview** for Markdown, a **Changes** tab with its own line diff. This diff is drawn with the existing diff view.
+  - Changing the path at the top renames or moves the file.
+  - **Delete** (trash can).
+- **In the folder view:** *Create new file* and *Upload files* in the **Add file ▾** menu.
+  - Uploading works by drag and drop or by choosing files or a folder; the folder structure is preserved.
+  - The list comes with limit warnings.
+  - An empty repository offers both buttons on its first page.
+- **Commit window:** the **Commit changes…** button opens the browser's own `<dialog>` element.
+  - Fields: message (with a suggestion), description, target.
+  - Target options: the branch directly, or a new branch (`<user>-patch-<n>`) + pull request.
+  - On a protected branch the direct option is disabled and the reason is shown.
+  - With unsaved changes, the user is asked before leaving the page.
 - **API:**
-  - `POST /api/v1/repos/:ns/:repo/commits` ve `GET …/edit-context`.
-  - Kontroller push'taki aynı fonksiyonlarla yapılıyor: `repository.push`, arşiv, yazma dondurma ve disk doluluğu, dal koruması (`protectionRefusal`), secret taraması (ref değişmeden önce).
-  - Yazma: `GitWriter.commitChanges` (`hash-object`, yalnızca değişen dizinler için alttan üste `ls-tree`/`mktree`, `commit-tree`). Ardından CAS ile `update-ref`.
-  - Commit'ten sonra `RefUpdatesService.applied` çalışıyor: CI, Pages, açık PR ucu, bildirim.
-  - Audit `repository.file_committed` / `repository.file_commit_refused`: yollar var, içerik yok.
-  - Yeni git alt komutu eklenmedi.
-- **Eşzamanlılık:** istek, editör açıldığındaki dal ucunu (`baseOid`) taşıyor.
-  - Dal ilerlediyse yalnızca bu commit'in dokunduğu yollara (taşımada kaynak dahil) bakılıyor.
-  - Bunlar değiştiyse `409 file_changed` dönüyor, yollar listeleniyor ve üzerine yazılmıyor.
-  - Başka dosyaların değişmesi engel değil.
-- **Sınırlar:**
-  - Dosya başına 10 MB, commit başına 25 MB ve 100 dosya (`WEB_COMMIT_*`).
-  - Yalnızca commit ucu, kendi akışla sayılan gövde sınırıyla 40 MB'a kadar gövde okuyor (Nginx de bu yolda 40 MB). Oturumu ya da token'ı olmayan istek varsayılan 100 KB sınırında kalıyor.
-  - Metin dosyalarında CRLF ve BOM korunuyor. İkili dosya, symlink ve submodule düzenlenemiyor; ikili dosya yüklemeyle değiştirilebiliyor.
+  - `POST /api/v1/repos/:ns/:repo/commits` and `GET …/edit-context`.
+  - Checks use the same functions as push: `repository.push`, archive, write freeze and disk full, branch protection (`protectionRefusal`), secret scanning (before the ref changes).
+  - Writing: `GitWriter.commitChanges` (`hash-object`, bottom-up `ls-tree`/`mktree` only for changed directories, `commit-tree`). Then `update-ref` with CAS.
+  - After the commit `RefUpdatesService.applied` runs: CI, Pages, open PR tip, notification.
+  - Audit `repository.file_committed` / `repository.file_commit_refused`: paths are recorded, content is not.
+  - No new git subcommand was added.
+- **Concurrency:** the request carries the branch tip from when the editor was opened (`baseOid`).
+  - If the branch has moved, only the paths this commit touches (including the source in a move) are checked.
+  - If those changed, `409 file_changed` is returned, the paths are listed and nothing is overwritten.
+  - Changes to other files are not an obstacle.
+- **Limits:**
+  - 10 MB per file, 25 MB and 100 files per commit (`WEB_COMMIT_*`).
+  - Only the commit endpoint reads a body of up to 40 MB, with its own stream-counted body limit (Nginx is also 40 MB on this path). A request without a session or token stays at the default 100 KB limit.
+  - CRLF and BOM are preserved in text files. Binary files, symlinks and submodules cannot be edited; a binary file can be replaced by upload.
 
-Migration yok. Yeni npm bağımlılığı yok.
+No migration. No new npm dependency.
 
-| Paket | Test | Sonuç |
+| Package | Tests | Result |
 |---|---|---|
-| `packages/shared` (Faz 16: yazılabilir yol kuralları ve saldırı örnekleri, commit isteği, satır sonu/BOM, mesaj önerileri) | 366 | ✅ 366/366 |
-| `apps/api` unit (Faz 16: gerçek `git` ile `commitChanges`: düzenle, oluştur, derin klasör, ikili, sil, boşalan klasör, taşı ve kip, ret durumları, değişiklik yok, boş repo; `fsck --strict`) | 609 | ✅ 609/609 |
-| `apps/api` e2e (gerçek PostgreSQL ve `git`; Faz 16: `web-edit` 11 test, Pages'e yayın 1 test ayrı sıralı dosyada) | 704 | ✅ 702/702, 2 atlandı (62 dosya) |
-| `apps/runner` | 44 | ✅ 39/39, 5 atlandı (Docker'sız) |
-| `apps/web` (Faz 16: editör, commit penceresi, yükleme, silme 12; depo görünümündeki düğmeler 1; satır diff'i, adresler, hata mesajları, base64 5) | 407 | ✅ 407/407 |
-| `pnpm lint`, `typecheck`, yasak API denetimi | – | ✅ temiz |
-| Nginx yapılandırması (`nginx -t`, commit yolunun 40 MB sınırı) | – | ✅ |
-| Tarayıcı duman testi (geliştirme, Chrome; Faz 16 adımları eklendi) | 39 adım | ✅ 39/39, CSP ihlali 0 |
-| Tarayıcı duman testi (HTTPS staging) | 40 adım | ✅ 40/40, CSP ihlali 0 |
-| `pnpm db:drift`, `pnpm build` | – | ✅ fark yok, derleme temiz |
-| gitleaks (Faz 16 commit'leri) | – | ✅ bulgu yok |
+| `packages/shared` (Phase 16: writable path rules and attack samples, commit request, line endings/BOM, message suggestions) | 366 | ✅ 366/366 |
+| `apps/api` unit (Phase 16: `commitChanges` with real `git`: edit, create, deep folder, binary, delete, emptied folder, move and mode, refusal cases, no changes, empty repository; `fsck --strict`) | 609 | ✅ 609/609 |
+| `apps/api` e2e (real PostgreSQL and `git`; Phase 16: `web-edit` 11 tests, publishing to Pages 1 test in a separate serial file) | 704 | ✅ 702/702, 2 skipped (62 files) |
+| `apps/runner` | 44 | ✅ 39/39, 5 skipped (without Docker) |
+| `apps/web` (Phase 16: editor, commit window, upload, delete 12; buttons in the repository view 1; line diff, URLs, error messages, base64 5) | 407 | ✅ 407/407 |
+| `pnpm lint`, `typecheck`, forbidden API check | – | ✅ clean |
+| Nginx configuration (`nginx -t`, the 40 MB limit of the commit path) | – | ✅ |
+| Browser smoke test (development, Chrome; Phase 16 steps added) | 39 steps | ✅ 39/39, 0 CSP violations |
+| Browser smoke test (HTTPS staging) | 40 steps | ✅ 40/40, 0 CSP violations |
+| `pnpm db:drift`, `pnpm build` | – | ✅ no drift, clean build |
+| gitleaks (Phase 16 commits) | – | ✅ no findings |
 
-**Duman testi notları:**
+**Smoke test notes:**
 
-- Geliştirme yığını (`localhost:8080`) duman testinin kendi veritabanına (`tayyar_smoke`) bağlanarak koşturuldu. Geliştirme verisine dokunulmadı.
-- Faz 16 adımları:
-  - Henüz olmayan bir klasörde yeni dosya açıldı; içindeki XSS denemesi metin olarak kaldı.
-  - Düzenlemede satır diff'i göründü.
-  - Düzenleme sürerken başka biri aynı dosyayı push etti: kayıt reddedildi ve öteki değişiklik korundu. Yeniden yükleyince kayıt geçti.
-  - İkili dosya yüklendi; `/raw` aynı baytları verdi. Dosya kendi sayfasından silindi.
-  - Anahtar içeren dosya `anahtar.js:1 · AWS erişim anahtarı · AKIA…` ile reddedildi. Değer, kullanıcının kendi metin kutusu dışında sayfanın hiçbir yerinde yoktu.
-  - Korumalı `main`'de yalnızca yeni dal seçeneği vardı; kayıt PR sayfasına götürdü.
-  - Audit'te yollar vardı, içerik yoktu.
-  - Repoyu okuyamayan DEVELOPER editörde "bulunamadı" gördü; commit ucu ona 404 döndü.
-- **Duman testinin bulduğu iki ürün hatası** (ikisi de düzeltildi ve testlerle sabitlendi):
-  1. Var olmayan bir klasörde "Yeni dosya" açılınca `edit-context` `404 path_not_found` veriyordu; yeni dosya yeni klasörü oluşturabilmeli. Artık `file: null` dönüyor ve olmayan bir dosyanın editörü bunu söylüyor.
-  2. Next.js (`cacheComponents`) gezilen sayfaları DOM'da gizli tutuyor. Geri gelinen editör, dal ilerlemiş olsa bile eski formu gösterebiliyordu. Artık editör ve yükleme sayfası dal ucu ve yol ile anahtarlı; dal ilerlediyse form baştan başlıyor.
-- Betiğin kendi sorunları:
-  - Gizli tutulan sayfadaki editöre yazıyordu; Faz 16 adımları artık yalnızca ekranda görünen öğelere bakıyor.
-  - Bilerek reddedilen commit'lerin 409/422 yanıtları ve tarayıcının betikli gezintide "kaydedilmemiş değişiklik" sorusunu engellemesi beklenen hata olarak ayrıldı.
-  - Önceki bir koşudan kalan başsız Chrome süreci kapatıldı.
-- İlk tam e2e koşusu Docker imaj derlemesiyle aynı anda çalıştı. Beş test 5 sn zaman aşımına düştü (alerts, ci-trigger, pages-build). Tek başlarına 29/29 geçtiler.
-- Yüksüz tam koşuda bir test hatası çıktı: `web-edit`'in Pages kontrolü, `pages-build` testiyle aynı anda build kuyruğunu çalıştırıyordu ve kuyruk geneldir. Bu kontrol, tek başına çalışan sıralı bir dosyaya taşındı (`web-edit-pages.serial.e2e-spec.ts`); yukarıdaki sayı sonraki temiz tam koşudan.
+- The development stack (`localhost:8080`) was run connected to the smoke test's own database (`tayyar_smoke`). Development data was not touched.
+- Phase 16 steps:
+  - A new file was opened in a folder that did not exist yet; the XSS attempt inside it stayed as text.
+  - The line diff showed during editing.
+  - While editing was in progress, someone else pushed the same file: the save was refused and the other change was kept. After reloading, the save went through.
+  - A binary file was uploaded; `/raw` returned the same bytes. The file was deleted from its own page.
+  - A file containing a key was refused with `anahtar.js:1 · AWS access key · AKIA…`. The value appeared nowhere on the page except in the user's own text box.
+  - On protected `main` only the new branch option was available; saving led to the PR page.
+  - The audit log had paths, no content.
+  - A DEVELOPER who cannot read the repository saw "not found" in the editor; the commit endpoint returned 404 to them.
+- **Two product bugs found by the smoke test** (both fixed and pinned with tests):
+  1. Opening "New file" in a non-existent folder made `edit-context` return `404 path_not_found`; a new file must be able to create a new folder. It now returns `file: null` and the editor for a non-existent file says so.
+  2. Next.js (`cacheComponents`) keeps visited pages hidden in the DOM. An editor returned to could show the old form even if the branch had moved. The editor and upload page are now keyed by branch tip and path; if the branch has moved, the form starts over.
+- Issues with the script itself:
+  - It was typing into the editor on the hidden page; the Phase 16 steps now only look at elements visible on screen.
+  - The 409/422 responses of deliberately refused commits, and the browser blocking the "unsaved changes" prompt during scripted navigation, were separated out as expected errors.
+  - A headless Chrome process left over from an earlier run was closed.
+- The first full e2e run ran at the same time as a Docker image build. Five tests hit the 5 s timeout (alerts, ci-trigger, pages-build). On their own they passed 29/29.
+- A full run without load produced one test failure: `web-edit`'s Pages check ran the build queue at the same time as the `pages-build` test, and the queue is global. This check was moved to a serial file that runs on its own (`web-edit-pages.serial.e2e-spec.ts`); the count above is from the next clean full run.
 
-## 2. Çıkış kriterleri
+## 2. Exit criteria
 
-| # | Kriter | Kanıt |
+| # | Criterion | Evidence |
 |---|---|---|
-| P1 | DEVELOPER bir dosyayı düzenleyip korumasız dala commit eder; commit'in yazarı kullanıcı, mesajı girilen metin; yalnızca o dosya değişir, diğer dosyaların kipleri korunur | e2e `web-edit` P1 (yazar, üst commit, mesaj ve açıklama; diğer girdiler aynı, `run.sh` 100755); birim `commitChanges` (symlink, submodule, alt dizinler aynı); web bileşen testi (CRLF ve BOM geri yazılıyor); duman testi |
-| P2 | Yeni dosya, yeniden adlandırma/taşıma, silme ve çoklu yükleme (klasör yapısıyla) tek commit olarak çalışır; boş repoda ilk dosya oluşturulabilir | e2e P2 (dördü tek commit'te; ikili içerik aynı bayt; boş repoda ilk commit ve `HEAD`); birim (boşalan klasör kalkar, taşımada kip korunur); web bileşen testleri (yükleme base64, klasör öneki); duman testi (yeni klasörde dosya, yükleme, silme) |
-| P3 | Korumalı dalda doğrudan commit seçeneği yoktur ve API reddeder; yeni dal + PR akışı çalışır | e2e P3 (`edit-context` `directBlocked: pull_request_required`; doğrudan `403 branch_protected`, dal yerinde; yeni dal ve PR; alınmış ad `409`; korumalı ada yeni dal `push_role`); web bileşen testi (seçenek kapalı, nedeni yazıyor, PR'a gidiyor); duman testi |
-| P4 | REPORTER/GUEST düğmeleri görmez, API'yi çağırırsa 403; repoyu göremeyen 404 | e2e P4 (REPORTER `403`, yabancı `404`, `api:read` token `403`, `api:write` token çalışır); web bileşen testi (okuyucuda, etikette ve arşivli repoda düğme yok); duman testi (DEVELOPER göremediği reponun editöründe "bulunamadı", API `404`) |
-| P5 | Secret içeren değişiklik reddedilir (push'taki kurallar ve işaret); değer hiçbir kayıtta yok; ref değişmez | e2e P5 (`422 secret_detected`, maskeli önizleme; yanıt ve audit'te değer yok; dal yerinde; `tayyar:allow-secret` geçiyor); web bileşen testi (bulgular listesi); duman testi |
-| P6 | Arşivli repoda ve yazma dondurmada düzenleme yapılamaz | e2e P6 (arşivde `403` ve `canCommit: false`; dondurmada `503 write_freeze`); web bileşen testi (arşivli repoda düğme yok) |
-| P7 | Aynı dosyayı iki kişi düzenlerse ikincisi üzerine yazmaz, uyarı alır; başka bir dosyanın değişmesi kaydetmeyi engellemez | e2e P7 (`409 file_changed` ve yollar; taşımada kaynak sayılıyor; başka dosya kaydı geçiyor ve iki değişiklik de duruyor); web bileşen testi (uyarı, metin kaybolmuyor); duman testi (araya giren gerçek push) |
-| P8 | Web commit'i CI'ı ve Pages'i push gibi tetikler; açık PR'ın ucu güncellenir | e2e P8 (`.tayyar/ci.yml` commit'i `PUSH` çalıştırması başlattı; sıralı e2e'de tarayıcı commit'i Pages build'ini kuyruğa soktu ve yayınlanan `index.html` yeni içerik oldu; açık PR'ın `headSha` ve `refs/pull/<n>/head` yeni commit) |
-| P9 | Yol saldırıları (`..`, `.git`, mutlak yol, NUL, çakışma) ve sınır aşımı reddedilir; depo `fsck --strict` temiz | shared birim (saldırı örnekleri); e2e P9 (`400` yollar, aynı yola iki değişiklik, geçersiz `baseOid`; `path_conflict`, `path_not_found`, `path_exists`, `unsupported_entry`, `invalid_content`, `no_changes`; dosya/toplam/adet ve istek gövdesi `413`; dal yerinde; `fsck --strict`); birim `commitChanges` her testte `fsck --strict` |
-| P10 | Duman testinde düzenleme, yükleme, PR ve ret akışları; 0 CSP ihlali; audit'te içerik yok | duman testi geliştirmede 39/39, HTTPS staging'de 40/40; CSP ihlali 0; audit'te yollar var, içerik yok |
+| P1 | A DEVELOPER edits a file and commits it to an unprotected branch; the commit's author is the user, its message is the entered text; only that file changes, the modes of other files are preserved | e2e `web-edit` P1 (author, parent commit, message and description; other entries unchanged, `run.sh` 100755); unit `commitChanges` (symlink, submodule, subdirectories unchanged); web component test (CRLF and BOM written back); smoke test |
+| P2 | New file, rename/move, delete and multi-file upload (with folder structure) work as a single commit; the first file can be created in an empty repository | e2e P2 (all four in one commit; binary content byte-identical; first commit and `HEAD` in an empty repository); unit (emptied folder is removed, mode preserved on move); web component tests (upload base64, folder prefix); smoke test (file in a new folder, upload, delete) |
+| P3 | On a protected branch there is no direct commit option and the API refuses it; the new branch + PR flow works | e2e P3 (`edit-context` `directBlocked: pull_request_required`; direct `403 branch_protected`, branch unchanged; new branch and PR; taken name `409`; new branch with a protected name `push_role`); web component test (option disabled, reason shown, goes to the PR); smoke test |
+| P4 | REPORTER/GUEST do not see the buttons and get 403 if they call the API; a user who cannot see the repository gets 404 | e2e P4 (REPORTER `403`, outsider `404`, `api:read` token `403`, `api:write` token works); web component test (no button for a reader, on a tag or in an archived repository); smoke test (DEVELOPER sees "not found" in the editor of a repository they cannot see, API `404`) |
+| P5 | A change containing a secret is refused (push rules and marker); the value is in no record; the ref does not change | e2e P5 (`422 secret_detected`, masked preview; no value in the response or audit; branch unchanged; `tayyar:allow-secret` passes); web component test (findings list); smoke test |
+| P6 | No editing in an archived repository or during a write freeze | e2e P6 (`403` and `canCommit: false` when archived; `503 write_freeze` during a freeze); web component test (no button in an archived repository) |
+| P7 | If two people edit the same file, the second does not overwrite but gets a warning; a change to another file does not block saving | e2e P7 (`409 file_changed` and paths; the source counts in a move; saving another file goes through and both changes remain); web component test (warning, text is not lost); smoke test (a real push in between) |
+| P8 | A web commit triggers CI and Pages like a push; an open PR's tip is updated | e2e P8 (a commit of `.tayyar/ci.yml` started a `PUSH` run; in the serial e2e a browser commit queued a Pages build and the published `index.html` had the new content; the open PR's `headSha` and `refs/pull/<n>/head` are the new commit) |
+| P9 | Path attacks (`..`, `.git`, absolute path, NUL, conflict) and limit overruns are refused; the repository is `fsck --strict` clean | shared unit (attack samples); e2e P9 (`400` paths, two changes to the same path, invalid `baseOid`; `path_conflict`, `path_not_found`, `path_exists`, `unsupported_entry`, `invalid_content`, `no_changes`; file/total/count and request body `413`; branch unchanged; `fsck --strict`); unit `commitChanges` `fsck --strict` in every test |
+| P10 | Edit, upload, PR and refusal flows in the smoke test; 0 CSP violations; no content in the audit log | smoke test 39/39 in development, 40/40 on HTTPS staging; 0 CSP violations; the audit log has paths, no content |
 
-## 3. Bilinen sınırlar
+## 3. Known limitations
 
-- **Editör sade:** sözdizimi renklendirme, arama/değiştirme ve otomatik girinti yok. Tab tuşu odağı taşıyor (erişilebilirlik); girinti boşlukla yazılıyor.
-- **Eşzamanlılık uyarısı birleştirme yapmıyor.** Aynı dosya değiştiyse kullanıcı metnini kopyalayıp sayfayı yenilemeli. Bu, ADR-067 §5'te bilerek seçildi.
-- **Karışık satır sonları:** hem CRLF hem LF içeren bir dosya kaydedilince tamamı CRLF oluyor.
-- **Büyük işler klonla yapılmalı:** sınırların üstü, ikili dosya düzenleme, symlink ve submodule tarayıcıda yapılamıyor.
-- **Bir commit en çok 25 MB ve 100 dosya.** Nginx sınırı (40 MB) ile `WEB_COMMIT_MAX_BYTES` birlikte yükseltilmeli (README'de yazıyor).
+- **The editor is plain:** no syntax highlighting, search/replace or auto-indent. The Tab key moves focus (accessibility); indentation is typed with spaces.
+- **The concurrency warning does not merge.** If the same file changed, the user must copy their text and reload the page. This was chosen deliberately in ADR-067 §5.
+- **Mixed line endings:** a file containing both CRLF and LF becomes all CRLF when saved.
+- **Large jobs should be done with a clone:** anything above the limits, editing binary files, symlinks and submodules cannot be done in the browser.
+- **A commit is at most 25 MB and 100 files.** The Nginx limit (40 MB) and `WEB_COMMIT_MAX_BYTES` must be raised together (documented in the README).

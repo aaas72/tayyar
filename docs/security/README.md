@@ -1,11 +1,11 @@
-# Güvenlik Runbook'ları
+# Security Runbooks
 
-Güvenlik mimarisi: [../architecture/SECURITY_ARCHITECTURE.md](../architecture/SECURITY_ARCHITECTURE.md).
+Security architecture: [../architecture/SECURITY_ARCHITECTURE.md](../architecture/SECURITY_ARCHITECTURE.md).
 
-Bu klasör operasyonel güvenlik prosedürlerini barındıracak (Faz 9–10):
+This folder will hold the operational security procedures (Phase 9–10):
 
-- [x] Secret rotasyonu (TLS, DB parolaları, MFA anahtarı, iç SSH token'ı, SMTP, yedek anahtarı): [INSTALL.md §9](../operations/INSTALL.md#9-secret-rotasyonu)
-- [x] Sızan PAT veya SSH key için olay müdahalesi: [INCIDENT_RESPONSE §1](INCIDENT_RESPONSE.md#1-sızan-pat-veya-ssh-anahtarı)
-- [x] Hesap ele geçirme şüphesi: [INCIDENT_RESPONSE §2](INCIDENT_RESPONSE.md#2-hesap-ele-geçirme-şüphesi) (askıya alma tüm kimlik bilgilerini kapatır, ADR-057)
-- [x] Yedekten geri yükleme ve DR tatbikatı: [RUNBOOK.md §2](../operations/RUNBOOK.md), [DISASTER_RECOVERY.md](../operations/DISASTER_RECOVERY.md)
-- [x] Güvenlik testi raporları: [Faz 9 ZAP taraması](ZAP_REPORT_PHASE_9.md), [Faz 10 ZAP ve imaj taraması](ZAP_REPORT_PHASE_10.md)
+- [x] Secret rotation (TLS, DB passwords, MFA key, internal SSH token, SMTP, backup key): [INSTALL.md §9](../operations/INSTALL.md#9-secret-rotation)
+- [x] Incident response for a leaked PAT or SSH key: [INCIDENT_RESPONSE §1](INCIDENT_RESPONSE.md#1-leaked-pat-or-ssh-key)
+- [x] Suspected account takeover: [INCIDENT_RESPONSE §2](INCIDENT_RESPONSE.md#2-suspected-account-takeover) (suspension shuts down all credentials, ADR-057)
+- [x] Restore from backup and DR drill: [RUNBOOK.md §2](../operations/RUNBOOK.md), [DISASTER_RECOVERY.md](../operations/DISASTER_RECOVERY.md)
+- [x] Security test reports: [Phase 9 ZAP scan](ZAP_REPORT_PHASE_9.md), [Phase 10 ZAP and image scan](ZAP_REPORT_PHASE_10.md)

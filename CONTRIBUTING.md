@@ -6,7 +6,7 @@ Thank you for looking at Tayyar. The project is young and maintained in spare ti
 
 - For anything larger than a bug fix, open an issue first and describe what you want to change and why.
 - `docs/` is the binding specification. A change that contradicts the architecture documents needs a new architecture decision record (`docs/decisions/ARCHITECTURE_DECISION_RECORDS.md`) in the same pull request.
-- The interface and most documents are currently in Turkish. English issues and pull requests are welcome.
+- Issues, pull requests, code comments and documents are in English. A new interface text goes into both dictionaries (`apps/web/src/i18n/messages/{tr,en}`); see the development guide.
 
 ## Setting up
 

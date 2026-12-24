@@ -1,5 +1,5 @@
 import { BadRequestException, Inject, Injectable } from '@nestjs/common';
-import { DEVICE_LINK_PATHS, DEVICE_LINK_TOKEN_DAYS, DEVICE_LINK_TTL_MINUTES, deviceTokenName, isLocale, type DeviceLink, type Locale } from '@tayyar/shared';
+import { DEVICE_LINK_PATHS, DEVICE_LINK_TOKEN_DAYS, DEVICE_LINK_TTL_MINUTES, deviceTokenName, deviceTokenNames, isLocale, type DeviceLink, type Locale } from '@tayyar/shared';
 import { CLOCK, type Clock } from '../../core/clock/clock.js';
 import { APP_CONFIG } from '../../core/config/config.module.js';
 import type { AppConfig } from '../../core/config/env.js';
@@ -17,7 +17,7 @@ export const INVALID_CODE = 'invalid_or_expired_code';
 const CODE_BYTES = 18;
 
 /**
- * "Bilgisayarını bağla" (ADR-080). A session issues a one-time code; the
+ * "Connect your computer" (ADR-080). A session issues a one-time code; the
  * script behind it exchanges the code, once, for a Git access token of that
  * computer. The password never reaches the terminal and MFA is whatever the
  * session already did.
@@ -87,12 +87,13 @@ export class DeviceLinkService {
       if (count !== 1) throw new BadRequestException(INVALID_CODE);
       const row = await tx.deviceLinkCode.findUniqueOrThrow({
         where: { codeHash },
-        select: { user: { select: { id: true, username: true, email: true, displayName: true, status: true, passwordHash: true } } },
+        select: { user: { select: { id: true, username: true, email: true, displayName: true, status: true, passwordHash: true, locale: true } } },
       });
       const user = row.user;
       if (user.status !== 'ACTIVE' || user.passwordHash === null) throw new BadRequestException(INVALID_CODE);
-      const name = deviceTokenName(device);
-      const replaced = await tx.personalAccessToken.updateMany({ where: { userId: user.id, name, revokedAt: null }, data: { revokedAt: now } });
+      const name = deviceTokenName(device, isLocale(user.locale) ? user.locale : this.config.TAYYAR_DEFAULT_LOCALE);
+      // the same computer's earlier token, whatever language it was named in
+      const replaced = await tx.personalAccessToken.updateMany({ where: { userId: user.id, name: { in: deviceTokenNames(device) }, revokedAt: null }, data: { revokedAt: now } });
       const { token, pat } = await this.pats.createFor(tx, user, { name, scopes: ['repository:write'], expiresInDays: DEVICE_LINK_TOKEN_DAYS }, client);
       await this.audit.record(tx, {
         action: 'device_link.used',

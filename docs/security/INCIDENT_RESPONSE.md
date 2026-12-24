@@ -1,75 +1,75 @@
-# Olay Müdahalesi: Sızan Kimlik Bilgisi, Hesap Ele Geçirme
+# Incident Response: Leaked Credential, Account Takeover
 
-İki sık olay için adımlar. Önce **durdur**, sonra **incele**, sonra **geri dön**. Mimari: [SECURITY_ARCHITECTURE](../architecture/SECURITY_ARCHITECTURE.md) §5, [ADR-057](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-057). Her yönetici işlemi audit'e yazılır.
+Steps for two common incidents. First **stop**, then **investigate**, then **recover**. Architecture: [SECURITY_ARCHITECTURE](../architecture/SECURITY_ARCHITECTURE.md) §5, [ADR-057](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-057). Every administrator action is written to the audit log.
 
-## Elinizdeki araçlar
+## Tools at hand
 
-| Kim | Nerede | Ne yapar |
+| Who | Where | What it does |
 |---|---|---|
-| Kullanıcı | **Ayarlar → Güvenlik → Kişisel erişim token'ları** | Tek bir PAT'i iptal eder; son kullanım zamanı görünür (IP yalnızca veritabanında: `personal_access_tokens.last_used_ip`) |
-| Kullanıcı | **Ayarlar → SSH anahtarları** | Tek bir anahtarı siler; son kullanım zamanı görünür |
-| Kullanıcı | **Ayarlar → Güvenlik → Oturumlar** | Oturumları (IP, tarayıcı, son görülme) görür, tek tek kapatır |
-| Kullanıcı | **Ayarlar → Güvenlik → Parola** | Parolayı değiştirir; **diğer oturumlar** kapanır (PAT'ler ve SSH anahtarları kalır) |
-| ADMIN | **Yönetim → Kullanıcılar → ⋯ → Askıya al** | Hemen: tüm oturumlar ve PAT'ler iptal, **tüm SSH anahtarları silinir** (parmak izleri audit'e), giriş reddedilir. Yeniden etkinleştirme bunların hiçbirini geri getirmez |
-| ADMIN | **⋯ → MFA sıfırla** (gerekçe zorunlu) | MFA faktörü ve kurtarma kodları silinir, oturumlar ve PAT'ler iptal edilir |
-| ADMIN | **⋯ → Parola sıfırlama bağlantısı oluştur** | Tek kullanımlık bağlantı (e-posta açıksa kullanıcıya gider) |
-| ADMIN, AUDITOR | **Yönetim → Audit** | Eylem öneki, aktör, tarih ve repoya göre filtre; CSV/NDJSON dışa aktarma; zincir doğrulama |
+| User | **Settings → Security → Personal access tokens** | Revokes a single PAT; the last use time is visible (the IP only in the database: `personal_access_tokens.last_used_ip`) |
+| User | **Settings → SSH keys** | Deletes a single key; the last use time is visible |
+| User | **Settings → Security → Sessions** | Sees sessions (IP, browser, last seen) and ends them one by one |
+| User | **Settings → Security → Password** | Changes the password; **other sessions** end (PATs and SSH keys remain) |
+| ADMIN | **Admin → Users → ⋯ → Suspend** | Immediately: all sessions and PATs are revoked, **all SSH keys are deleted** (fingerprints go to the audit log), sign-in is refused. Reactivation brings none of these back |
+| ADMIN | **⋯ → Reset two-step verification** (reason required) | The MFA factor and recovery codes are deleted, sessions and PATs are revoked |
+| ADMIN | **⋯ → Create reset link** | A one-time link (sent to the user if email is enabled) |
+| ADMIN, AUDITOR | **Admin → Audit** | Filter by action prefix, actor, date and repository; CSV/NDJSON export; chain verification |
 
-Audit'te Git için kalanlar: her `push` (`git.push`, reddedilenler `git.push.rejected`), PAT'in ilk kullanımı (`pat.used`), ADMIN'in başkasının reposuna erişimi (`admin.repository.accessed`). Aktör türü `TOKEN` veya `SSH_KEY` ise hangi kimlik bilgisinin kullanıldığı kayıttadır. **Okumalar (`clone`/`fetch`) tek tek kaydedilmez**: bir PAT'in veya anahtarın sızdığı sürede hangi repoların okunduğu kesin bilinemez. Kullanıcının okuyabildiği tüm repolar okunmuş sayılmalıdır.
+What the audit log keeps for Git: every `push` (`git.push`, rejected ones as `git.push.rejected`), the first use of a PAT (`pat.used`), an ADMIN's access to someone else's repository (`admin.repository.accessed`). If the actor type is `TOKEN` or `SSH_KEY`, the entry records which credential was used. **Reads (`clone`/`fetch`) are not logged individually**: you cannot know for certain which repositories were read while a PAT or key was leaked. All repositories the user can read must be treated as read.
 
-## 1. Sızan PAT veya SSH anahtarı
+## 1. Leaked PAT or SSH key
 
-Örnek: token bir sohbet kanalına, bir log'a ya da bir repoya yapıştırıldı; özel anahtar kayıp bir dizüstündeydi.
+Example: a token was pasted into a chat channel, a log or a repository; a private key was on a lost laptop.
 
-**Durdur (dakikalar içinde):**
+**Stop (within minutes):**
 
-1. Kullanıcı ulaşılabilirse: PAT'i **Kişisel erişim token'ları**'ndan iptal eder, ya da anahtarı **SSH anahtarları**'ndan siler. Etki anında: API her istekte kontrol eder, sshd anahtarları her bağlantıda iç API'den okur.
-2. Kullanıcıya ulaşılamıyorsa: ADMIN hesabı **askıya alır**. Bu, kullanıcının bütün PAT'lerini ve SSH anahtarlarını birden kapatır.
-3. Sızıntı bir repodaysa (token metni commit'lendiyse): metni geçmişten temizlemek token'ı geçersiz kılmaz. Önce iptal, sonra temizlik. Token `tyrp_` ile başlar, sondaki sağlama toplamı sayesinde gitleaks gibi araçlar tanır.
+1. If the user can be reached: they revoke the PAT under **Personal access tokens**, or delete the key under **SSH keys**. The effect is immediate: the API checks on every request, and sshd reads the keys from the internal API on every connection.
+2. If the user cannot be reached: an ADMIN **suspends** the account. This shuts down all of the user's PATs and SSH keys at once.
+3. If the leak is in a repository (the token text was committed): removing the text from history does not invalidate the token. Revoke first, then clean up. The token starts with `tyrp_`, and thanks to the trailing checksum, tools such as gitleaks recognize it.
 
-**İncele:**
+**Investigate:**
 
-4. PAT için son kullanım zamanı token listesinde görünür; sızıntıdan sonra bir kullanım varsa olay ciddidir. IP'yi sunucu yöneticisi veritabanından okur (`SELECT name, last_used_at, last_used_ip FROM personal_access_tokens WHERE token_prefix = '…'`; önek, token'ın başındaki görünen kısımdır).
-5. **Yönetim → Audit**, aktör = kullanıcı, tarih = sızıntıdan bu yana: `git.push` ve `TOKEN`/`SSH_KEY` aktörlü kayıtlar. Beklenmeyen push varsa ilgili repolarda dalları ve son commit'leri kontrol edin (repo sahipleriyle). Zorla push korumalı dallarda zaten reddedilir (`git.push.rejected`).
-6. Askıya alındıysa, silinen anahtarların parmak izleri `user.suspended` kaydının `deletedSshKeys` alanındadır; `SSH_KEY` aktörlü kayıtlarla eşleştirin.
+4. For a PAT, the last use time is visible in the token list; if there was a use after the leak, the incident is serious. The server administrator reads the IP from the database (`SELECT name, last_used_at, last_used_ip FROM personal_access_tokens WHERE token_prefix = '…'`; the prefix is the visible part at the start of the token).
+5. **Admin → Audit**, actor = the user, date = since the leak: `git.push` and entries with a `TOKEN`/`SSH_KEY` actor. If there is an unexpected push, check the branches and recent commits in the affected repositories (with the repository owners). A force push is already rejected on protected branches (`git.push.rejected`).
+6. If the account was suspended, the fingerprints of the deleted keys are in the `deletedSshKeys` field of the `user.suspended` entry; match them against the entries with an `SSH_KEY` actor.
 
-**Geri dön:**
+**Recover:**
 
-7. Kullanıcı yeni bir PAT oluşturur (gereken en dar kapsam ve kısa süreyle) ya da yeni bir anahtar çifti üretip ekler. Askıya alındıysa ADMIN **Yeniden etkinleştir**; kullanıcının diğer PAT'leri ve anahtarları da gittiği için onları da yeniden oluşturması gerekir.
-8. Kayıt: ne sızdı, ne zaman fark edildi, ne zaman iptal edildi, inceleme sonucu. Audit dışa aktarımını (CSV) olay kaydına ekleyin.
+7. The user creates a new PAT (with the narrowest scope needed and a short lifetime) or generates and adds a new key pair. If the account was suspended, an ADMIN clicks **Reactivate**; since the user's other PATs and keys are gone too, the user must recreate them as well.
+8. Record: what leaked, when it was noticed, when it was revoked, the result of the investigation. Attach the audit export (CSV) to the incident record.
 
-## 2. Hesap ele geçirme şüphesi
+## 2. Suspected account takeover
 
-Belirtiler: kullanıcı tanımadığı bir oturum ya da push görür; tanımadığı bir SSH anahtarı veya PAT vardır; MFA'sının değiştirildiği bildirimi; başka bir yerden giriş yaptığını söyleyen kullanıcı.
+Signs: the user sees a session or push they do not recognize; there is an SSH key or PAT they do not recognize; a notification that their MFA was changed; a user who says someone signed in from somewhere else.
 
-**Durdur:**
+**Stop:**
 
-1. ADMIN hesabı **hemen askıya alır**, gerekçeye olay numarasını yazar. Tüm oturumlar, PAT'ler ve SSH anahtarları bir anda kapanır; saldırganın eklemiş olabileceği anahtar da dahil (ADR-057). O anda süren bir Git aktarımı en fazla aktarım zaman aşımı kadar sürebilir.
-2. Hesap bir ADMIN veya AUDITOR'sa (tüm repoları görebilir): bunu ciddi olay sayın; başka bir ADMIN askıya alır (bir ADMIN kendini askıya alamaz). Tek ADMIN o hesapsa, sunucuda yeni bir ADMIN oluşturulur. `admin-create` yalnızca etkin ADMIN yokken çalışır; ele geçirilen hesap askıya alınınca kullanılabilir hâle gelir ([INSTALL](../operations/INSTALL.md) §6).
+1. An ADMIN **suspends** the account **immediately** and writes the incident number into the reason. All sessions, PATs and SSH keys close at once, including any key the attacker may have added (ADR-057). A Git transfer in progress at that moment can last at most as long as the transfer timeout.
+2. If the account is an ADMIN or AUDITOR (can see all repositories): treat it as a serious incident; another ADMIN suspends it (an ADMIN cannot suspend themselves). If that account is the only ADMIN, a new ADMIN is created on the server. `admin-create` only works when there is no active ADMIN; it becomes usable once the compromised account is suspended ([INSTALL](../operations/INSTALL.md) §6).
 
-**İncele** (askıdayken; kullanıcıyla birlikte):
+**Investigate** (while suspended; together with the user):
 
-3. **Yönetim → Audit**, aktör = kullanıcı, son 30 gün (ya da ilk şüpheli kayda kadar). Özellikle şunlar: `auth.login.succeeded` (IP, tarayıcı), `auth.mfa.disabled`/`enabled`/`recovery_code_used`, `auth.password.changed`, `pat.created`, `ssh_key.added`, `git.push`, `member.*`/`collaborator.*` (kendine veya başkasına yetki verdi mi), `repository.transferred`/`deleted`.
-4. Yetki değişiklikleri varsa geri alın (üyelikler, ortak çalışanlar, dal korumaları). Silinen repo çöp kutusundaysa geri yüklenebilir.
-5. Beklenmeyen push'lar: repo sahipleriyle dalları ve commit'leri gözden geçirin; istenmeyen değişikliği `git revert` ile, normal PR akışından geri alın. Dal koruma kuralları ADMIN dahil kimse için tek seferlik atlanmaz; korumasız bir dal zorla push'la bozulduysa doğru commit'e yeniden push edilir.
-6. Hesap ADMIN idiyse ayrıca: `user.*` (yeni kullanıcı, rol değişimi, başka hesapların askıya alınması veya sıfırlanması) ve `admin.repository.accessed` kayıtları. Okunan repolar için yukarıdaki not geçerli: tüm repolar okunmuş sayılır.
-7. Zincirin sağlam olduğunu doğrulayın (**Audit → Zinciri doğrula**). Çapa bulgusu varsa kayıtlarla oynanmış olabilir: [DISASTER_RECOVERY](../operations/DISASTER_RECOVERY.md) ve sunucu yöneticisi.
+3. **Admin → Audit**, actor = the user, the last 30 days (or back to the first suspicious entry). In particular: `auth.login.succeeded` (IP, browser), `auth.mfa.disabled`/`enabled`/`recovery_code_used`, `auth.password.changed`, `pat.created`, `ssh_key.added`, `git.push`, `member.*`/`collaborator.*` (did they grant permissions to themselves or someone else), `repository.transferred`/`deleted`.
+4. If there are permission changes, revert them (memberships, collaborators, branch protections). A deleted repository can be restored if it is in the trash.
+5. Unexpected pushes: review the branches and commits with the repository owners; undo the unwanted change with `git revert` through the normal PR flow. Branch protection rules are not bypassed one-off for anyone, including ADMIN; if an unprotected branch was damaged by a force push, push the correct commit again.
+6. If the account was an ADMIN, also: the `user.*` entries (new user, role change, suspending or resetting other accounts) and `admin.repository.accessed`. For repositories that were read, the note above applies: all repositories are treated as read.
+7. Verify that the chain is intact (**Audit → Verify now**). If there is an anchor finding, the entries may have been tampered with: [DISASTER_RECOVERY](../operations/DISASTER_RECOVERY.md) and the server administrator.
 
-**Geri dön:**
+**Recover:**
 
-8. Kullanıcının kimliği şirket içi prosedürle (yüz yüze ya da bilinen telefon) doğrulanır.
-9. ADMIN, kullanıcı yanındayken (ya da telefondayken) arka arkaya: **MFA sıfırla** (gerekçe: olay numarası), **Yeniden etkinleştir**, **Parola sıfırlama bağlantısı oluştur**. Kullanıcı bağlantıyla **hemen** yeni parolasını belirler; bu, o ana kadar açılan tüm oturumları kapatır. Sonra MFA'yı yeniden kurar (ADMIN/AUDITOR için zorunlu), PAT'lerini ve SSH anahtarlarını yeniden oluşturur.
+8. The user's identity is verified through the company's internal procedure (in person or by a known phone number).
+9. With the user present (or on the phone), the ADMIN does in a row: **Reset two-step verification** (reason: the incident number), **Reactivate**, **Create reset link**. The user sets a new password through the link **immediately**; this ends all sessions opened up to that moment. Then they set up MFA again (required for ADMIN/AUDITOR) and recreate their PATs and SSH keys.
 
-   Sıra bu, çünkü askıdaki kullanıcının sıfırlama bağlantısı çalışmaz. Yeniden etkinleştirmeyle parolanın değiştiği an arasında **eski parola hâlâ geçerlidir**; saldırgan parolayı biliyorsa bu birkaç dakikada girebilir. Bu yüzden:
-   - Pencereyi kısa tutun: üç işlem ve parola belirleme aynı oturuşta yapılır.
-   - Sonra kontrol edin: **Audit**'te yeniden etkinleştirmeden parola sıfırlamaya kadar `auth.login.succeeded`, `pat.created`, `ssh_key.added` olmamalı. Kullanıcının token ve anahtar listesinde yalnızca kendi yeni oluşturdukları bulunmalı (askıya alma hepsini silmişti; fazlası saldırganındır, hemen silinir ve olay 1. adımdan tekrarlanır).
-10. Kullanıcının parolayı başka yerde de kullanıp kullanmadığı sorulur; kullanıyorsa oralarda da değiştirmesi istenir. Parola yaygın parola listesindeyse sistem zaten reddeder.
-11. Kayıt: zaman çizelgesi (ilk şüpheli kayıt, fark edilme, askıya alma, geri dönüş), etkilenen repolar, yapılan geri almalar. Audit dışa aktarımını ekleyin.
+   The order is this because a reset link does not work for a suspended user. Between reactivation and the moment the password changes, **the old password is still valid**; if the attacker knows the password, they can sign in during these few minutes. Therefore:
+   - Keep the window short: the three actions and setting the password are done in the same sitting.
+   - Check afterwards: in **Audit**, there must be no `auth.login.succeeded`, `pat.created` or `ssh_key.added` between reactivation and the password reset. The user's token and key lists must contain only what they newly created themselves (suspension deleted them all; anything extra belongs to the attacker, is deleted immediately, and the incident is repeated from step 1).
+10. Ask the user whether they use the password anywhere else; if they do, ask them to change it there too. If the password is on the common password list, the system already rejects it.
+11. Record: the timeline (first suspicious entry, detection, suspension, recovery), affected repositories, reverts made. Attach the audit export.
 
-## 3. Birden çok hesap ya da sunucu şüphesi
+## 3. Suspected multiple accounts or server
 
-Birden çok hesap aynı anda etkilenmişse ya da secret'ların (veritabanı parolası, MFA anahtarı, iç SSH token'ı) sızdığından şüpheleniliyorsa sorun hesap düzeyinde değil sunucu düzeyindedir:
+If several accounts are affected at the same time, or if secrets (database password, MFA key, internal SSH token) are suspected to have leaked, the problem is not at account level but at server level:
 
-- Etkilenen hesapları askıya alın.
-- Secret'ları döndürün ([INSTALL](../operations/INSTALL.md) §9). MFA anahtarının sızdığı düşünülüyorsa döndürmek yetmez: saldırgan eski anahtarla TOTP secret'larını önceden çözmüş olabilir. Tüm kullanıcıların MFA'sı sıfırlanıp yeniden kurulmalıdır.
-- Sunucu ele geçirildiyse: [DISASTER_RECOVERY](../operations/DISASTER_RECOVERY.md) ile temiz bir sunucuya, olaydan önceki bir yedekle kurulum. Geri yüklemeden sonra tüm oturumlar kapatılır ve tüm parolalar ile PAT'ler sıfırlatılır.
+- Suspend the affected accounts.
+- Rotate the secrets ([INSTALL](../operations/INSTALL.md) §9). If the MFA key is thought to have leaked, rotating is not enough: the attacker may already have decrypted the TOTP secrets with the old key. MFA must be reset and set up again for all users.
+- If the server was compromised: install on a clean server with a backup from before the incident, using [DISASTER_RECOVERY](../operations/DISASTER_RECOVERY.md). After the restore, all sessions are ended and all passwords and PATs are reset.

@@ -1,10 +1,10 @@
 "use client";
 
-import { ADMIN_PATHS, DELETED_USER_DISPLAY_NAME, PASSWORD_MIN_LENGTH, passwordProblems, type AdminUser, type DeleteUserResponse } from "@tayyar/shared";
+import { ADMIN_PATHS, DELETED_USER_DISPLAY_NAMES, PASSWORD_MIN_LENGTH, passwordProblems, type AdminUser, type DeleteUserResponse } from "@tayyar/shared";
 import { useState, type FormEvent } from "react";
 import { Alert, Button, Field, SidePanel } from "@/components/ui";
 import { api, messageFor } from "@/lib/api";
-import { useMessages } from "@/i18n";
+import { useLocale, useMessages } from "@/i18n";
 
 type Target = Pick<AdminUser, "id" | "username" | "email" | "displayName" | "activated">;
 
@@ -104,6 +104,7 @@ export function DeleteUserPanel({ user, onClose, onDone }: { user: Target; onClo
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const m = useMessages();
+  const { locale } = useLocale();
   const t = m.admin.users;
   const matches = confirm.trim() === user.username;
   const reasonText = reason.trim();
@@ -122,7 +123,7 @@ export function DeleteUserPanel({ user, onClose, onDone }: { user: Target; onClo
       onDone(
         res.outcome === "removed"
           ? t.removed(user.username)
-          : t.anonymised(user.username, DELETED_USER_DISPLAY_NAME),
+          : t.anonymised(user.username, DELETED_USER_DISPLAY_NAMES[locale]),
       );
     } catch (err) {
       setError(messageFor(err));
@@ -138,7 +139,7 @@ export function DeleteUserPanel({ user, onClose, onDone }: { user: Target; onClo
           <p>{t.cannotUndo}</p>
           <ul className="list-disc pl-5 text-muted">
             <li>{t.deleteNoTrace}</li>
-            <li>{t.deleteTrace(DELETED_USER_DISPLAY_NAME)}</li>
+            <li>{t.deleteTrace(DELETED_USER_DISPLAY_NAMES[locale])}</li>
             <li>{t.deleteAccess}</li>
             <li>{t.deleteRepos}</li>
           </ul>

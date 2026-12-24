@@ -27,7 +27,7 @@ type Severity = SecurityAlert['severity'];
 const LIST_MAX = 5_000;
 const RANK: Record<string, number> = Object.fromEntries(ADVISORY_SEVERITIES.map((s, i) => [s, i]));
 
-/** The "Güvenlik" tab (ADR-074 §5, §7, §9) and the administration summary. */
+/** The "Security" tab (ADR-074 §5, §7, §9) and the administration summary. */
 @Injectable()
 export class SecurityAlertsService {
   constructor(

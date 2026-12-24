@@ -41,7 +41,7 @@ There is no open registration and no default password (ADR-036). Create the firs
 pnpm admin:create --username admin --email admin@example.com --name "System Admin"
 ```
 
-The command prints a one-time activation link (valid 24 h) to the terminal only, and refuses to run while an active `ADMIN` exists. Open the link, set a password, log in: an `ADMIN` must set up TOTP MFA before anything else. Further users are created by an `ADMIN` under **Kullanıcılar** (`/admin/users`), each with their own activation link.
+The command prints a one-time activation link (valid 24 h) to the terminal only, and refuses to run while an active `ADMIN` exists. Open the link, set a password, log in: an `ADMIN` must set up TOTP MFA before anything else. Further users are created by an `ADMIN` under **Users** (`/admin/users`), each with their own activation link.
 
 | Page | What |
 | --- | --- |
@@ -90,7 +90,7 @@ Built-in CI (see [Built-in CI](#built-in-ci)) needs a runner with access to Dock
 - next to `pnpm dev`: add `TAYYAR_INTERNAL_API=http://127.0.0.1:3101` (and on macOS `DOCKER_SOCKET=$HOME/.docker/run/docker.sock`, written out) to `.env` and run `pnpm ci:runner`, or
 - in the container stack: `docker compose --profile full --profile ci up -d --build --wait` (stop it with `docker compose stop runner`).
 
-The runner creates the Docker network `tayyar-ci-jobs` for the jobs on its first start. **Yönetim → CI** shows it as online.
+The runner creates the Docker network `tayyar-ci-jobs` for the jobs on its first start. **Administration → CI** shows it as online.
 
 ### Staging (production configuration, locally)
 
@@ -122,11 +122,11 @@ Every push is scanned for secrets in the lines it adds: private keys, known toke
 2. Rewrite the commit: `git commit --amend` for the last one, `git rebase -i` for older ones; push again.
 3. If the value is real, revoke it at the provider and create a new one.
 
-For a false positive add the comment `tayyar:allow-secret` to that line. A maintainer can turn scanning off under **Settings → Güvenlik** (audited; not recommended).
+For a false positive add the comment `tayyar:allow-secret` to that line. A maintainer can turn scanning off under **Settings → Security** (audited; not recommended).
 
 ### Repository templates (ADR-065)
 
-Any repository can be a template: **Settings → Şablon**. Choose *Şablon* to offer it to everyone who can read the repository. Choose *Kurumsal şablon* to offer it to the whole company; only a system ADMIN can pick this one. An ADMIN who is not a member of the repository gets the same card, gives a reason, and the change is recorded as an audited override (`PUT /api/v1/admin/repos/<ns>/<repo>/template`). No other setting opens up this way. A template shows **Bu şablonu kullan** on its page, and its name appears in the **Şablon** list of the new repository form. The new repository starts with the template's default-branch files as one `Initial commit` by you. History, branches, tags, issues, members, CI secrets and settings are not copied.
+Any repository can be a template: **Settings → Template**. Choose *Template* to offer it to everyone who can read the repository. Choose *Company template* to offer it to the whole company; only a system ADMIN can pick this one. An ADMIN who is not a member of the repository gets the same card, gives a reason, and the change is recorded as an audited override (`PUT /api/v1/admin/repos/<ns>/<repo>/template`). No other setting opens up this way. A template shows **Use this template** on its page, and its name appears in the **Template** list of the new repository form. The new repository starts with the template's default-branch files as one `Initial commit` by you. History, branches, tags, issues, members, CI secrets and settings are not copied.
 
 The repository itself stays private. People who use a company-wide template see only its name and description, but they get its files: keep secrets out of templates.
 
@@ -136,11 +136,11 @@ Without a template, the form also offers a starter `.gitignore`: Node.js (Next.j
 
 Small changes do not need a clone (ADR-067). On a branch, people who can push see:
 
-- **Düzenle** (pencil) on a text file: a plain editor with line numbers, **Önizleme** for Markdown and **Değişiklikler** for the line diff. Changing the path at the top renames or moves the file.
-- **Sil** (bin) on a file.
-- **Dosya ekle → Yeni dosya oluştur / Dosya yükle** on a folder: type a path (`docs/yeni.md` makes the folder), or drop files and whole folders. An empty repository offers both on its first page.
+- **Edit** (pencil) on a text file: a plain editor with line numbers, **Preview** for Markdown and **Changes** for the line diff. Changing the path at the top renames or moves the file.
+- **Delete** (bin) on a file.
+- **Add file → Create new file / Upload files** on a folder: type a path (`docs/yeni.md` makes the folder), or drop files and whole folders. An empty repository offers both on its first page.
 
-**Değişiklikleri kaydet…** opens the commit window: message, optional description, and where the commit goes: straight to the branch, or to a new branch (`<username>-patch-<n>`) with a pull request. A protected branch that requires pull requests only offers the second. Every save is one commit, authored by you; line endings and a byte order mark are kept.
+**Commit changes…** opens the commit window: message, optional description, and where the commit goes: straight to the branch, or to a new branch (`<username>-patch-<n>`) with a pull request. A protected branch that requires pull requests only offers the second. Every save is one commit, authored by you; line endings and a byte order mark are kept.
 
 The rules of a push apply: permission, archived repositories, branch protection, the write freeze and secret scanning (a key is refused with its line and a masked value; `tayyar:allow-secret` marks a false alarm). If someone changed the same file while you were editing, nothing is overwritten: the window says so, and you copy your text, reload and apply it again. Changes to other files do not stop you. CI, Pages and open pull requests follow a browser commit as they follow a push.
 
@@ -148,13 +148,13 @@ Limits: 10 MB per file, 25 MB and 100 files per commit (`WEB_COMMIT_MAX_FILE_BYT
 
 ## Code search
 
-The box at the top of every page searches code (ADR-068); `/` puts the cursor in it. Inside a repository it searches that repository; the list under the box also offers **tüm repolar** and files whose name matches. Results show the file, the matching lines with one line around them and the match highlighted; a line number opens the file at that line. Filters on the left narrow by repository and language.
+The box at the top of every page searches code (ADR-068); `/` puts the cursor in it. Inside a repository it searches that repository; the list under the box also offers **all repositories** and files whose name matches. Results show the file, the matching lines with one line around them and the match highlighted; a line number opens the file at that line. Filters on the left narrow by repository and language.
 
 - Words must all appear in the file; `"quoted text"` is searched as one phrase. Every character is plain text (no wildcards, no regular expressions). Search ignores case unless you press **Aa** or add `case:yes`.
 - Qualifiers: `repo:namespace/name`, `path:src/`, `ext:ts`, `lang:typescript`.
 - The search covers the default branch of the repositories you belong to (personal, project member, collaborator). ADMIN and AUDITOR are no exception in the global search; they can open a repository and search inside it. A search across repositories needs words of at least three characters.
 - Not indexed: binary files, files over 512 KB, minified files, `node_modules/`, lock files, `.env` files and key files. A push is searchable within seconds; until then the results say the repository is being indexed.
-- **Dosyaya git** (or `t`) on a repository page finds a file by name on any branch or tag.
+- **Go to file** (or `t`) on a repository page finds a file by name on any branch or tag.
 
 The index lives in PostgreSQL (`pg_trgm`) and takes about two to three times the size of the code. Its rows are not backed up: after a restore it is rebuilt from Git. The admin system page shows its state and can rebuild it.
 
@@ -171,11 +171,11 @@ Open one from **Compare** (two branches of the same repository; forks do not exi
 
 ## Issues
 
-Every repository has **Issue'lar** in its menu, with the number of open issues (ADR-058). Issues and pull requests share one number sequence per repository: `#12` is either an issue or a pull request, and opening the wrong kind's URL forwards to the right page.
+Every repository has **Issues** in its menu, with the number of open issues (ADR-058). Issues and pull requests share one number sequence per repository: `#12` is either an issue or a pull request, and opening the wrong kind's URL forwards to the right page.
 
-- **Who does what:** `REPORTER` and up open issues and comment, and edit or close their own issues; `DEVELOPER` and up also label, assign, edit and close anyone's issues; `MAINTAINER` and up manage the repository's labels (`/<ns>/<repo>/labels`, with **Önerilen etiketleri ekle** for hata, iyileştirme, soru and belgeler). An archived repository is read only.
-- **List:** a split view like an inbox: the list on the left (open/closed counts, **Filtre** for assignee incl. "Atanmamış", author and labels, **Sırala**, title search of at least 2 characters, 25 per page), the selected issue on the right where it can be commented on, labelled, assigned and closed without leaving the list. On narrow screens the list and the issue take turns. Filters and the selected issue stay in the URL; **Tam sayfada aç** opens the issue page. The dashboard shows the open issues assigned to you.
-- **Closing:** "Tamamlandı" or "Planlanmadı"; reopening is always possible. A pull request whose description says `closes #N` (also `fixes`, `resolves`, `kapatır`, not inside code) is listed on issue N and closes it as completed when it is merged into the default branch, by the web merge or a direct push. Merging into another branch closes nothing.
+- **Who does what:** `REPORTER` and up open issues and comment, and edit or close their own issues; `DEVELOPER` and up also label, assign, edit and close anyone's issues; `MAINTAINER` and up manage the repository's labels (`/<ns>/<repo>/labels`, with **Add suggested labels** for bugs, improvements, questions and documentation). An archived repository is read only.
+- **List:** a split view like an inbox: the list on the left (open/closed counts, **Filter** for assignee incl. "Unassigned", author and labels, **Sort**, title search of at least 2 characters, 25 per page), the selected issue on the right where it can be commented on, labelled, assigned and closed without leaving the list. On narrow screens the list and the issue take turns. Filters and the selected issue stay in the URL; **Open full page** opens the issue page. The dashboard shows the open issues assigned to you.
+- **Closing:** "Completed" or "Not planned"; reopening is always possible. A pull request whose description says `closes #N` (also `fixes`, `resolves`, `kapatır`, not inside code) is listed on issue N and closes it as completed when it is merged into the default branch, by the web merge or a direct push. Merging into another branch closes nothing.
 - **Markdown:** `#N` in issue and pull request texts links to that number in the same repository.
 - **Notifications:** the author and assignees hear about closing and reopening; a new assignee hears about the assignment; comments reach the author, assignees and earlier commenters. Only people who can still read the repository are notified, in the app and, if they want, by e-mail without the text. A user may open or comment on at most 30 issues and comments a minute.
 
@@ -198,13 +198,13 @@ The rules hold everywhere: `git push` over HTTPS and SSH (refused with a `protec
 
 ## Tags and releases
 
-- **Tags** (repository tab **Release'ler → Tag'ler**, `/<ns>/<repo>/tags`): every tag with its kind (annotated or lightweight), tagger, commit and release, plus zip and tar.gz downloads. Creating, moving and deleting tags, by push or in the UI, needs `MAINTAINER`; branch protection rules do not apply to tags and do not widen this. Tags made in the UI are annotated, with you as the tagger.
-- **Releases** (`/<ns>/<repo>/releases`, `MAINTAINER` and up to write): a release belongs to a tag named `v` + SemVer 2.0.0 (`v1.2.3`, `v2.0.0-rc.1`). Pick an existing tag, or a new name and a target branch or commit: the platform writes the annotated tag when the release is published. Drafts are visible only to release managers. **Notları oluştur** drafts the notes from the pull requests merged and the commits made since the previous version (the highest lower SemVer tag; a stable version skips pre-releases); the text is yours to edit. A version with a pre-release part is always a pre-release. *Latest* is the highest published stable version. Once published, only the title, notes and pre-release flag change; the tag cannot be moved or deleted by anyone, over Git or in the UI, until the release is deleted (the tag stays).
-- **Source downloads:** `GET /api/v1/repos/<ns>/<repo>/download?ref=<branch|tag|commit>&format=zip|tar.gz` (any reader; also the **Kodu indir** menu on the code page and every release). Archives are built by `git archive` (`export-ignore` applies), cached for an hour and limited in time, size and parallelism (`413 archive_too_large`, `503 archive_busy`).
+- **Tags** (repository tab **Releases → Tags**, `/<ns>/<repo>/tags`): every tag with its kind (annotated or lightweight), tagger, commit and release, plus zip and tar.gz downloads. Creating, moving and deleting tags, by push or in the UI, needs `MAINTAINER`; branch protection rules do not apply to tags and do not widen this. Tags made in the UI are annotated, with you as the tagger.
+- **Releases** (`/<ns>/<repo>/releases`, `MAINTAINER` and up to write): a release belongs to a tag named `v` + SemVer 2.0.0 (`v1.2.3`, `v2.0.0-rc.1`). Pick an existing tag, or a new name and a target branch or commit: the platform writes the annotated tag when the release is published. Drafts are visible only to release managers. **Generate notes** drafts the notes from the pull requests merged and the commits made since the previous version (the highest lower SemVer tag; a stable version skips pre-releases); the text is yours to edit. A version with a pre-release part is always a pre-release. *Latest* is the highest published stable version. Once published, only the title, notes and pre-release flag change; the tag cannot be moved or deleted by anyone, over Git or in the UI, until the release is deleted (the tag stays).
+- **Source downloads:** `GET /api/v1/repos/<ns>/<repo>/download?ref=<branch|tag|commit>&format=zip|tar.gz` (any reader; also the **Code** menu on the code page and every release). Archives are built by `git archive` (`export-ignore` applies), cached for an hour and limited in time, size and parallelism (`413 archive_too_large`, `503 archive_busy`).
 
 ## Built-in CI
 
-Every repository has **CI** in its menu (ADR-060). A repository opts in with a `.tayyar/ci.yml` file; without one the CI page offers a ready-made configuration to copy. Each push (and each pull request update) runs the jobs in throw-away containers on the server's runner, and the result shows on the commit, in commit lists and on the pull request (**Kontroller**).
+Every repository has **CI** in its menu (ADR-060). A repository opts in with a `.tayyar/ci.yml` file; without one the CI page offers a ready-made configuration to copy. Each push (and each pull request update) runs the jobs in throw-away containers on the server's runner, and the result shows on the commit, in commit lists and on the pull request (**Checks**).
 
 ```yaml
 # .tayyar/ci.yml
@@ -216,14 +216,14 @@ on:
 
 jobs:
   build:
-    image: node:22          # must match the admin's image list (Yönetim → CI)
+    image: node:22          # must match the admin's image list (Administration → CI)
     timeout: 20             # minutes, at most 60
     env:
       NODE_ENV: test
     steps:
-      - name: Bağımlılıkları kur
+      - name: Install dependencies
         run: npm ci
-      - name: Derle
+      - name: Build
         run: npm run build --if-present
       - name: Test
         run: npm test --if-present
@@ -232,18 +232,18 @@ jobs:
 - **Short forms:** `on: [push, pull_request]` runs on pushes to any branch and on pull requests into any branch; without `on:` only pushes (any branch) run. A step may be just a string (`- npm test`). `env:` at the top applies to every job, a job's own `env:` overrides it.
 - **Jobs and steps:** up to 10 jobs (they run side by side) and 30 steps per job. Each step is a `/bin/sh -e` script in the repository's checkout (`/workspace`), as a non-root user; the first failing step fails the job and skips the rest. Values YAML reads as true/false or numbers must be quoted (`run: "true"`); the error message says so with the line number.
 - **Where it runs:** each job gets a fresh container (4 GB memory, 2 CPUs) on a network that reaches the internet (package registries) but not the company network or the platform. Nothing is kept between jobs: no cache, no artifacts in this version.
-- **Secrets:** repository **Settings → CI secret'ları** (MAINTAINER and up). Jobs get them as environment variables (`$API_KEY`); the value is never shown again and appears as `***` in logs. Pull requests from branches of the same repository get them too, so only give secrets to repositories whose writers you trust.
-- **Run page:** jobs on the left; the selected job's steps and its live log on the right, the failed step opened. Colours in the output are kept. `DEVELOPER` and up may **Yeniden çalıştır** and **İptal et**. A run waits in the queue for at most a day.
-- **Required checks:** in a branch protection rule, **Geçmesi zorunlu kontroller** lists contexts such as `ci/build` (one per job: `ci/<job name>`; a broken configuration reports `ci`). A pull request then merges only when each of them is successful on its latest commit; a new push needs them again.
+- **Secrets:** repository **Settings → CI secrets** (MAINTAINER and up). Jobs get them as environment variables (`$API_KEY`); the value is never shown again and appears as `***` in logs. Pull requests from branches of the same repository get them too, so only give secrets to repositories whose writers you trust.
+- **Run page:** jobs on the left; the selected job's steps and its live log on the right, the failed step opened. Colours in the output are kept. `DEVELOPER` and up may **Re-run** and **Cancel**. A run waits in the queue for at most a day.
+- **Required checks:** in a branch protection rule, **Required checks** lists contexts such as `ci/build` (one per job: `ci/<job name>`; a broken configuration reports `ci`). A pull request then merges only when each of them is successful on its latest commit; a new push needs them again.
 - **Notifications:** when a run fails, the person who pushed and the pull request's author are told, in the app and (if they want) by e-mail.
 - **Retention:** runs are kept for 90 days, logs for 30 days (4 MB per job; the rest is cut). Commit statuses stay.
-- **Administration:** **Yönetim → CI** shows the runners (online or not), the queue and the image list; only ADMIN changes the list (audited). Operating the runner: [INSTALL §11](../operations/INSTALL.md).
+- **Administration:** **Administration → CI** shows the runners (online or not), the queue and the image list; only ADMIN changes the list (audited). Operating the runner: [INSTALL §11](../operations/INSTALL.md).
 
 ## Pages (static sites)
 
 A repository can publish a static site (HTML, CSS, JavaScript, images) at its own address inside the company: **Settings → Pages** (ADR-066). The server needs a site domain first (`PAGES_DOMAIN`, a wildcard DNS name and certificate: [INSTALL §12](../operations/INSTALL.md)); without it the card says Pages is not set up.
 
-- **Source:** *Dal* publishes a folder of a branch as it is (`/`, `/docs`, `/dist` …) and updates on every push. *CI build çıktısı* is for sites that need a build (`npm run build`): name the output in one job of `.tayyar/ci.yml`, and a successful run on the site's branch publishes it.
+- **Source:** *Branch* publishes a folder of a branch as it is (`/`, `/docs`, `/dist` …) and updates on every push. *CI build output* is for sites that need a build (`npm run build`): name the output in one job of `.tayyar/ci.yml`, and a successful run on the site's branch publishes it.
 
   ```yaml
   jobs:
@@ -256,10 +256,10 @@ A repository can publish a static site (HTML, CSS, JavaScript, images) at its ow
         - npm run build
   ```
 
-- **Who sees it:** *Repo erişimi olanlar* (default), or *Şirket geneli*: every signed-in employee (asks for confirmation, audited). There is no anonymous access. The site asks for a login through the app; signing out of the app, being removed from the repository or a stopped site ends access on the next request.
+- **Who sees it:** *People with repository access* (default), or *Whole company*: every signed-in employee (asks for confirmation, audited). There is no anonymous access. The site asks for a login through the app; signing out of the app, being removed from the repository or a stopped site ends access on the next request.
 - **Pull request previews:** every open pull request gets its own address (`<site>--pr-<n>`), shown above the checks. Previews are only for people who can read the repository; they go away when the pull request closes.
 - **SPA:** unknown paths fall back to `index.html` (client-side routing). A `404.html` is used for missing pages.
-- **History:** the last builds are listed; **Bu sürümü yayınla** puts an earlier one back. A system ADMIN can stop a site with a reason (audited).
+- **History:** the last builds are listed; **Publish this version** puts an earlier one back. A system ADMIN can stop a site with a reason (audited).
 - **Limits:** no server-side code, no custom domains, no environment variables. Output with links, paths outside the folder or a secret is refused, as is output over the size limit.
 
 **Everything in a site is visible to its visitors.** Client-side code cannot keep secrets: an API key built into the JavaScript can be read by anyone who can open the site. Keep keys on a server.
@@ -333,7 +333,7 @@ Architecture, security design, roadmap and ADRs live in [`docs/`](../README.md);
 
 ## Interface texts and languages
 
-The interface is in Turkish and English ([ADR-084](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-084)). Texts live in `apps/web/src/i18n/messages/tr.ts` (the reference) and `en.ts` (same shape; the type checker refuses a missing or extra text).
+The interface is in English and Turkish ([ADR-084](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-084), [ADR-085](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-085)). Texts live in `apps/web/src/i18n/messages/tr.ts` (the reference) and `en.ts` (same shape; the type checker refuses a missing or extra text).
 
 ```tsx
 import { useMessages } from "@/i18n";
@@ -346,7 +346,7 @@ const m = useMessages();
 - Add a text to both dictionaries in the same change. `pnpm test` checks that they have the same shape, that none is empty and that no Turkish letters are left in the English one.
 - Server components (page titles) use `requestMessages()` from `@/i18n/server`.
 - Code without React context uses `currentMessages()`.
-- The language comes from the `tayyar_locale` cookie, else `TAYYAR_DEFAULT_LOCALE`, else Turkish; signed in, the account's language wins.
+- The language comes from the `tayyar_locale` cookie, else `TAYYAR_DEFAULT_LOCALE`, else English (ADR-085); signed in, the account's language wins. Turkish stays the reference dictionary: components rendered without a provider (unit tests) see Turkish, and the e2e setup sets `TAYYAR_DEFAULT_LOCALE=tr`. The local `.env` of a Turkish-speaking team sets it too.
 - Texts are grouped by area in `messages/{tr,en}/<section>.ts`. To put a link or code into a text, use `fill(text, { name: node })` from `@/i18n/fill` with `{name}` markers.
 - **Validation messages** in `@tayyar/shared` zod schemas are codes (`username_invalid`); the web shows the `rules.validation` text for them (`validationText` in `lib/validation.ts`). Add the code to the schema and the text to both `rules` dictionaries.
 - **Errors the API stores** (CI config, Pages builds, advisory sync, scans) are a code plus a JSON params field; the web builds the sentence in the viewer's language from the `server.codes` dictionary (`serverText` in `lib/server-text.ts`). Unknown values are shown as they are.

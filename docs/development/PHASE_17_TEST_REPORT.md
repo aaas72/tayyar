@@ -1,151 +1,151 @@
-# Faz 17 Test Raporu: Kod içinde arama
+# Phase 17 Test Report: Code search
 
-> **Tarih:** 2026-12-13 · **Kapsam:** P17-01 – P17-10 ([plan](PHASE_17_IMPLEMENTATION_PLAN.md), [ADR-068](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-068), GitHub issue #3) · **Durum:** Ürün sahibi onayladı (2026-12-13: "Onaylıyorum, #4'e geç")
+> **Date:** 2026-12-13 · **Scope:** P17-01 – P17-10 ([plan](PHASE_17_IMPLEMENTATION_PLAN.md), [ADR-068](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-068), GitHub issue #3) · **Status:** Approved by the product owner (2026-12-13: "approved, move on to #4")
 
-## 1. Özet
+## 1. Summary
 
-Kullanıcı, erişebildiği repoların varsayılan dalındaki kodda arama yapabiliyor. Arama bir repo içinde ya da üyesi olduğu tüm repolarda çalışıyor; sonuçta dosya, satır ve vurgulu eşleşme görünüyor.
+Users can search the code on the default branch of the repositories they can access. Search works inside one repository or across all repositories they are a member of; results show the file, line and highlighted match.
 
-- **Arayüz:**
-  - **Üst çubukta arama kutusu:** `/` tuşuyla açılıyor.
-    - Repo içindeyken liste sırası: "<terim> — bu repoda", "<terim> — tüm repolar", adı uyan ilk 5 dosya.
-    - 768 pikselden dar ekranda kutu yerine büyüteç var. `/` tuşu arama sayfasını repo kapsamıyla açıyor.
-  - **Sonuç sayfası `/search`:**
-    - Solda repo ve dil filtreleri, sayılarıyla. Tıklanınca `repo:` ya da `lang:` niteleyicisi ekleniyor veya kalkıyor.
-    - Sağda dosya kartları: eşleşen satırlar önceki ve sonraki satırla gösteriliyor, eşleşme `<mark>` ile vurgulanıyor. İçerik hep metin olarak çiziliyor.
-    - Satır numarası dosyada o satıra götürüyor; satır vurgulanıyor ve oraya kaydırılıyor.
-    - **Aa** düğmesi (`case:yes`), sayfalama, "dizinleniyor" ve "kısmi dizin" notları, Türkçe hata mesajları.
-  - **Dosyaya git:** repo kod sayfasında düğme ve `t` kısayolu. Gösterilen dal, etiket ya da commit'in yollarını yazdıkça süzüyor; dizinden bağımsız.
-  - **Yönetici sistem sayfası:** "Kod araması" kartı.
-    - Dizinli, kuyrukta ve hatalı repo sayıları, dosya sayısı, diskte kapladığı yer, hata nedenleri.
-    - **Dizini yeniden kur** düğmesi yalnızca ADMIN'de.
-    - Arama kapalıysa kart bunu söylüyor; arama kutusu da gizleniyor. Arayüz bunu oturum yanıtındaki `features.codeSearch` alanından öğreniyor.
+- **UI:**
+  - **Search box in the top bar:** opened with the `/` key.
+    - Inside a repository the list order is: "<term> — in this repository", "<term> — all repositories", the first 5 files whose names match.
+    - On screens narrower than 768 pixels there is a magnifier instead of the box. The `/` key opens the search page with the repository scope.
+  - **Results page `/search`:**
+    - Repository and language filters on the left, with counts. Clicking one adds or removes a `repo:` or `lang:` qualifier.
+    - File cards on the right: matching lines are shown with the line before and after, the match is highlighted with `<mark>`. Content is always rendered as text.
+    - The line number goes to that line in the file; the line is highlighted and scrolled into view.
+    - **Aa** button (`case:yes`), pagination, "indexing" and "partial index" notes, Turkish error messages.
+  - **Go to file:** a button and the `t` shortcut on the repository code page. It filters the paths of the shown branch, tag or commit as you type; independent of the index.
+  - **Administrator system page:** "Code search" card.
+    - Counts of indexed, queued and failed repositories, file count, disk space used, failure reasons.
+    - The **Rebuild index** button only for ADMIN.
+    - If search is off, the card says so; the search box is hidden too. The UI learns this from the `features.codeSearch` field in the session response.
 - **API:**
-  - `GET /api/v1/search/code`: genel arama. `api:read` token'ıyla da çalışıyor.
-  - `GET /api/v1/repos/:ns/:repo/search/code` ve `…/paths?ref=`: `repository.read` gerekiyor.
-  - `GET /api/v1/admin/code-search` (ADMIN, AUDITOR) ve `POST …/rebuild` (ADMIN, audit `code_search.rebuild_requested`).
-  - **Erişim:** kapsamdaki repo kimlikleri her sorguda Prisma filtresiyle bulunuyor. Genel aramada bu, üyelikler (ADMIN/AUDITOR dahil); repo içinde `repository.read`. Dizinde başka bir yetki kopyası yok.
-  - **Sorgu:** tek, parametreli SQL. Terimler `LIKE` için kaçışlanıyor. `statement_timeout` sınırı (5 sn) aşılırsa `503 search_timeout` dönüyor.
-- **Dizin:**
-  - PostgreSQL `pg_trgm` (GIN) üzerinde `code_search_files` ve kuyruk tablosu `code_search_repos`.
-  - Dizinleyici varsayılan dalı `ls-tree` ile listeliyor, blob OID'lerini dizindekilerle karşılaştırıyor ve yalnızca değişen dosyaları `cat-file --batch` ile okuyor.
-  - Push, web commit'i, merge, repo oluşturma ve varsayılan dal değişikliği repoyu kuyruğa alıyor. İş birkaç saniyede bir çalışıyor; ayrıca 10 dakikada bir eksikleri tarıyor.
-  - Dizine girmeyenler: ikili, büyük, minify, vendor, kilit, `.env` ve anahtar dosyaları. Repo sınırları aşılırsa dizin "kısmi" işaretleniyor.
-  - Dizin verisi yedeğe alınmıyor; geri yüklemeden sonra baştan kuruluyor.
-- **Ölçüm betiği `scripts/code-search-bench.mjs`:** sabit tohumdan sentetik kod üretiyor, API ve git üzerinden gönderiyor, dizini bekliyor, sorgu başına p50/p95 ölçüyor. Gerçek veri yok; yalnızca yerel kurulumda çalışıyor.
+  - `GET /api/v1/search/code`: global search. Also works with an `api:read` token.
+  - `GET /api/v1/repos/:ns/:repo/search/code` and `…/paths?ref=`: require `repository.read`.
+  - `GET /api/v1/admin/code-search` (ADMIN, AUDITOR) and `POST …/rebuild` (ADMIN, audit `code_search.rebuild_requested`).
+  - **Access:** the repository IDs in scope are found with a Prisma filter on every query. In global search these are the memberships (including ADMIN/AUDITOR); inside a repository `repository.read`. There is no other copy of permissions in the index.
+  - **Query:** a single, parameterized SQL. Terms are escaped for `LIKE`. If the `statement_timeout` limit (5 s) is exceeded, `503 search_timeout` is returned.
+- **Index:**
+  - `code_search_files` and the queue table `code_search_repos` on PostgreSQL `pg_trgm` (GIN).
+  - The indexer lists the default branch with `ls-tree`, compares blob OIDs with those in the index and reads only changed files with `cat-file --batch`.
+  - Push, web commit, merge, repository creation and default branch change queue the repository. The job runs every few seconds; it also scans for gaps every 10 minutes.
+  - Not indexed: binary, large, minified, vendor, lock, `.env` and key files. If the repository limits are exceeded, the index is marked "partial".
+  - Index data is not backed up; it is rebuilt from scratch after a restore.
+- **Measurement script `scripts/code-search-bench.mjs`:** generates synthetic code from a fixed seed, pushes it via the API and git, waits for the index, measures p50/p95 per query. No real data; runs only on a local installation.
 
-Migration: `20261213160000_phase17_code_search` (`pg_trgm` eklentisi, iki tablo, CHECK kısıtları). Yeni npm bağımlılığı yok.
+Migration: `20261213160000_phase17_code_search` (`pg_trgm` extension, two tables, CHECK constraints). No new npm dependency.
 
-| Paket | Test | Sonuç |
+| Package | Tests | Result |
 |---|---|---|
-| `packages/shared` (Faz 17: sorgu dili, dışlanan yollar, diller, şemalar) | 374 | ✅ 374/374 |
-| `apps/api` unit (Faz 17: dizinlenebilir metin, vurgu parçaları, zaman aşımı → `503`, yönetici uç kapsamı) | 619 | ✅ 619/619 |
-| `apps/api` e2e (gerçek PostgreSQL ve `git`; Faz 17: `code-search` 10 test) | 714 | ✅ 712/712, 2 atlandı (63 dosya) |
-| `apps/runner` | 44 | ✅ 39/39, 5 atlandı (Docker'sız) |
-| `apps/web` (Faz 17: adresler, niteleyiciler, vurgu, dosya süzme 5; sonuç sayfası 6; arama kutusu 4; dosyaya git 2; satır işareti 1; yönetici kartı 1; üst çubuk 1) | 427 | ✅ 427/427 |
-| `pnpm lint`, `typecheck`, yasak API denetimi | – | ✅ temiz |
-| Tarayıcı duman testi (geliştirme, Chrome; Faz 17 adımları eklendi) | 41 adım | ✅ 41/41, CSP ihlali 0 |
-| Tarayıcı duman testi (HTTPS staging) | 42 adım | ✅ 42/42, CSP ihlali 0 |
-| Performans (staging, 100 repo / 1 GB sentetik kod) | 320 istek | ✅ p95 972 ms (hedef < 2000 ms) |
-| `pnpm db:drift`, `pnpm build` | – | ✅ fark yok, derleme temiz |
-| gitleaks (Faz 17 commit'leri) | – | ✅ bulgu yok |
+| `packages/shared` (Phase 17: query language, excluded paths, languages, schemas) | 374 | ✅ 374/374 |
+| `apps/api` unit (Phase 17: indexable text, highlight fragments, timeout → `503`, administrator endpoint scope) | 619 | ✅ 619/619 |
+| `apps/api` e2e (real PostgreSQL and `git`; Phase 17: `code-search` 10 tests) | 714 | ✅ 712/712, 2 skipped (63 files) |
+| `apps/runner` | 44 | ✅ 39/39, 5 skipped (without Docker) |
+| `apps/web` (Phase 17: URLs, qualifiers, highlighting, file filtering 5; results page 6; search box 4; go to file 2; line marker 1; administrator card 1; top bar 1) | 427 | ✅ 427/427 |
+| `pnpm lint`, `typecheck`, forbidden API check | – | ✅ clean |
+| Browser smoke test (development, Chrome; Phase 17 steps added) | 41 steps | ✅ 41/41, 0 CSP violations |
+| Browser smoke test (HTTPS staging) | 42 steps | ✅ 42/42, 0 CSP violations |
+| Performance (staging, 100 repositories / 1 GB synthetic code) | 320 requests | ✅ p95 972 ms (target < 2000 ms) |
+| `pnpm db:drift`, `pnpm build` | – | ✅ no drift, clean build |
+| gitleaks (Phase 17 commits) | – | ✅ no findings |
 
-## 2. Performans ölçümü (S9)
+## 2. Performance measurement (S9)
 
-Staging (HTTPS, Nginx üzerinden) ölçüldü:
+Measured on staging (HTTPS, through Nginx):
 
-- **Veri:** ADMIN'in sahip olduğu 100 repo, her biri ~10 MB ve ~1270 dosya. Toplam 126.960 dosya, 1000 MB metin. Kod sabit tohumdan üretildi: TypeScript, Python, Go, Java, Markdown ve SQL kalıpları, uydurma kelimeler.
-- **Dizinleme:** gönderimle aynı hızda ilerledi. Son push'tan 10 sn sonra 123 reponun hepsi hazırdı (100 ölçüm reposu ve staging'deki eski repolar).
-- **Diskte:** toplam 669 MB.
-  - TOAST ile sıkıştırılmış içerik ~500 MB.
-  - İndeksler 146 MB: içerik trigram indeksi 121 MB, yol trigram indeksi 15 MB.
-- **Sorgular:** her biri 20 kez sırayla çalıştırıldı; süreler istemciden ölçüldü.
+- **Data:** 100 repositories owned by ADMIN, each ~10 MB and ~1270 files. In total 126,960 files, 1000 MB of text. The code was generated from a fixed seed: TypeScript, Python, Go, Java, Markdown and SQL patterns, made-up words.
+- **Indexing:** kept pace with pushing. 10 s after the last push all 123 repositories were ready (the 100 measurement repositories and the older repositories on staging).
+- **On disk:** 669 MB in total.
+  - TOAST-compressed content ~500 MB.
+  - Indexes 146 MB: content trigram index 121 MB, path trigram index 15 MB.
+- **Queries:** each was run 20 times in sequence; times were measured from the client.
 
-| Sorgu | Sonuç | p50 | p95 |
+| Query | Results | p50 | p95 |
 |---|---|---|---|
-| sık kelime (her dosyada) | 1000+ | 165 ms | 195 ms |
-| orta sıklıkta | 1000+ | 189 ms | 202 ms |
-| seyrek kelime | 1000+ | 998 ms | 1083 ms |
-| nadir (repo başına 3 dosya) | 294 | 28 ms | 31 ms |
-| çok nadir | 3 | 6 ms | 9 ms |
-| tek dosyada | 1 | 5 ms | 5 ms |
-| iki kelime | 1000+ | 782 ms | 907 ms |
-| tam ifade (`"return false"`) | 1000+ | 80 ms | 85 ms |
-| sık + `ext:py` | 1000+ | 563 ms | 608 ms |
-| orta + `lang:go` | 1000+ | 172 ms | 178 ms |
-| sık + `path:docs/` | 1000+ | 143 ms | 146 ms |
+| frequent word (in every file) | 1000+ | 165 ms | 195 ms |
+| medium frequency | 1000+ | 189 ms | 202 ms |
+| infrequent word | 1000+ | 998 ms | 1083 ms |
+| rare (3 files per repository) | 294 | 28 ms | 31 ms |
+| very rare | 3 | 6 ms | 9 ms |
+| in a single file | 1 | 5 ms | 5 ms |
+| two words | 1000+ | 782 ms | 907 ms |
+| exact phrase (`"return false"`) | 1000+ | 80 ms | 85 ms |
+| frequent + `ext:py` | 1000+ | 563 ms | 608 ms |
+| medium + `lang:go` | 1000+ | 172 ms | 178 ms |
+| frequent + `path:docs/` | 1000+ | 143 ms | 146 ms |
 | `case:yes` | 1000+ | 154 ms | 156 ms |
-| `repo:` niteleyici | 1000+ | 148 ms | 152 ms |
-| repo içinde kısa terim (2 harf) | 1000+ | 141 ms | 150 ms |
-| sonuçsuz | 0 | 4 ms | 8 ms |
-| 2. sayfa | 1000+ | 139 ms | 141 ms |
-| **Toplam (320 istek)** | | **147 ms** | **972 ms** |
+| `repo:` qualifier | 1000+ | 148 ms | 152 ms |
+| short term inside a repository (2 letters) | 1000+ | 141 ms | 150 ms |
+| no results | 0 | 4 ms | 8 ms |
+| page 2 | 1000+ | 139 ms | 141 ms |
+| **Total (320 requests)** | | **147 ms** | **972 ms** |
 
-**Ölçümün bulduğu hata ve düzeltmesi:** ilk ölçümde sık bir kelime 5 sn sınırını aşıp `503` döndü.
+**Bug found by the measurement and its fix:** in the first measurement a frequent word exceeded the 5 s limit and returned `503`.
 
-- **Neden:** sayfa sorgusu, eşleşen 127 bin dosyanın hepsini sıralıyor; bunun için bütün dizini okuyordu.
-- **Düzeltme:** sayfa artık bulunan ilk 1001 eşleşme arasında sıralanıyor. Sayım 1000'i aşarsa yolunda terim geçen ilk 1001 eşleşme de bu kümeye ekleniyor ve başa geliyor. İçerik yalnızca gösterilen 20 dosya için okunuyor.
-- **Görünür etki:** sayım ve yan filtreler zaten ilk 1001 eşleşmeden hesaplanıyordu ve "1000+" gösteriliyordu; arayüzde fark yok.
-- **Kayıt:** ADR-068 §7'ye yazıldı. e2e testi, ilk 1001'in dışında kalan ama yolunda terim geçen dosyanın başa geldiğini doğruluyor.
+- **Cause:** the page query sorted all 127 thousand matching files; to do so it read the whole index.
+- **Fix:** the page is now sorted among the first 1001 matches found. If the count exceeds 1000, the first 1001 matches with the term in their path are also added to this set and come first. Content is read only for the 20 files shown.
+- **Visible effect:** the count and facet filters were already computed from the first 1001 matches and showed "1000+"; no difference in the UI.
+- **Record:** written to ADR-068 §7. An e2e test verifies that a file outside the first 1001 but with the term in its path comes first.
 
-**Ölçümün sınırları:**
+**Limits of the measurement:**
 
-- **Sentetik dağarcık dar:** kelimeler 24 heceden üretildi. Gerçek kodda ayrı trigram sayısı çok daha fazla olur. Bu yüzden trigram indeksi muhtemelen daha büyük (ADR riski: kodun 2–3 katı), "seyrek kelime" türü sorgular muhtemelen daha hızlı olur.
-- **Tek kullanıcı:** istekler sırayla gönderildi. Eşzamanlı kullanıcı yükü ölçülmedi.
+- **Narrow synthetic vocabulary:** the words were generated from 24 syllables. Real code has many more distinct trigrams. So the trigram index is probably larger (ADR risk: 2–3 times the code), and "infrequent word" type queries are probably faster.
+- **Single user:** requests were sent in sequence. Concurrent user load was not measured.
 
-## 3. Çıkış kriterleri
+## 3. Exit criteria
 
-| # | Kriter | Kanıt |
+| # | Criterion | Evidence |
 |---|---|---|
-| S1 | Repo içinde ve tüm repolarda arama dosya, satır ve vurgulu eşleşmeyi gösterir; satır numarası dosyada o satıra gider | e2e S1 (yol, satırlar 3–5, vurgu aralığı, dil, yan filtre sayıları, yolunda terim geçen dosya önce); web bileşen testleri (kart, `<mark>`, satır bağlantısı `#L4`, satır işareti ve kaydırma); duman testi (sonuç, satır bağlantısı satırı işaretledi) |
-| S2 | Kullanıcı yalnızca üyesi olduğu (genel) veya okuyabildiği (bu repoda) repoların sonucunu görür; ADMIN/AUDITOR genel aramada yalnızca üyeliklerini görür; göremediği repoda `404`; üyelikten çıkarılınca sonuçlar hemen kaybolur | e2e S2 (yabancı repo yok; `repo:` kapsamı genişletmiyor; ADMIN/AUDITOR genelde boş, repo içinde görüyor; işbirlikçi eklenip çıkarılınca sonuç hemen değişiyor; `404`); duman testi (DEVELOPER, ADMIN'in reposunu sonuçta görmüyor; arama ve dosya listesi `404`) |
-| S3 | Silinen repo ve silinen projenin repoları hiçbir sonuçta yok; arşivli repo aranır | e2e S3 (arşivli aranıyor; silinen hemen yok; tarama satırlarını siliyor; silinen projenin reposu genel ve repo içi aramada yok) |
-| S4 | Push, web commit ve merge sonrası içerik 1 dk içinde aranabilir; silinen dosya sonuçtan çıkar; zorla push doğru dizinlenir | e2e S4 (web commit, silme, ilişkisiz geçmişle zorla push, merge edilen PR, varsayılan dal değişikliği kuyruğa alıyor ve dizin yeni ağacı izliyor; özellik dalı push'u dizine dokunmuyor); duman testi (ikinci push birkaç saniyede aranabildi, eski içerik çıktı); staging ölçümünde dizin gönderimle aynı hızda |
-| S5 | İkili, büyük, minify, `node_modules`, kilit ve `.env`/anahtar dosyaları dizine girmez; repo sınırı aşılınca kısmi dizin belirtilir | e2e S5; shared birim (`excludedByPath`); API birim (NUL, geçersiz UTF-8, uzun satır, BOM) |
-| S6 | Tırnak, `-`, `*`, `%`, `_`, `\`, `;` ve SQL/komut benzeri terimler metin olarak aranır; ham SQL yok (lint), zaman sınırı aşımı `503` | e2e S6 (`100%`, `a_b`, `C:\temp\…`, `'; DROP TABLE users; --` metin olarak; kısa terim genelde `400`, repo içinde çalışıyor); gerçek PostgreSQL'de `statement_timeout` hatası tanınıyor (e2e); birim (zaman aşımı `503 search_timeout`); `pnpm lint` (`$queryRawUnsafe` yasak) |
-| S7 | Niteleyiciler (`repo:`, `path:`, `ext:`, `lang:`, `case:yes`), sayfalama, 1000 sınırı ve yan filtre sayıları doğru | e2e S7 (her niteleyici; `case:yes`; 1006 satırda `1000+`, sayfa 2, sayfa 51 `400`, yan filtre 1001; yolunda terim geçen dosya ilk 1001'in dışında olsa da başta); web bileşen testleri (filtre bağlantıları niteleyiciyi ekleyip kaldırıyor, Aa) |
-| S8 | Dosyaya git her dalda çalışır; `t` kısayolu açar | e2e S8 (dal, commit OID'i, olmayan ref `404`, `ref:yol` `404`, yabancı `404`); web bileşen testi (`t`, süzme, Enter, hata); duman testi |
-| S9 | 100 repo / 1 GB sentetik kodda genel arama p95 < 2 sn (staging ölçümü) | §2: p95 972 ms, p50 147 ms, 320 istek |
-| S10 | Duman testinde arama akışları; 0 CSP ihlali; aramalar audit'te ve günlükte yok, yeniden kurma audit'te var | duman testi geliştirmede 41/41, HTTPS staging'de 42/42; CSP ihlali 0; e2e S10 (arama terimleri audit'te yok, `code_search.rebuild_requested` kapsamla kayıtlı, AUDITOR okuyor ama yeniden kuramıyor) |
+| S1 | Search inside a repository and across all repositories shows the file, line and highlighted match; the line number goes to that line in the file | e2e S1 (path, lines 3–5, highlight range, language, facet counts, file with the term in its path first); web component tests (card, `<mark>`, line link `#L4`, line marker and scrolling); smoke test (result, line link marked the line) |
+| S2 | A user sees results only from repositories they are a member of (global) or can read (in this repository); ADMIN/AUDITOR see only their memberships in global search; `404` on a repository they cannot see; results disappear immediately when membership is removed | e2e S2 (no foreign repository; `repo:` does not widen the scope; ADMIN/AUDITOR empty globally, see results inside a repository; adding and removing a collaborator changes results immediately; `404`); smoke test (DEVELOPER does not see ADMIN's repository in the results; search and file list `404`) |
+| S3 | A deleted repository and the repositories of a deleted project are in no results; an archived repository is searched | e2e S3 (archived is searched; deleted is gone immediately; the scan deletes its rows; the deleted project's repository is not in global or in-repository search) |
+| S4 | After a push, web commit and merge, content is searchable within 1 min; a deleted file drops out of the results; a force push is indexed correctly | e2e S4 (web commit, deletion, force push with unrelated history, merged PR, default branch change queue the repository and the index follows the new tree; a feature branch push does not touch the index); smoke test (the second push was searchable within seconds, old content dropped out); in the staging measurement the index kept pace with pushing |
+| S5 | Binary, large, minified, `node_modules`, lock and `.env`/key files are not indexed; a partial index is indicated when the repository limit is exceeded | e2e S5; shared unit (`excludedByPath`); API unit (NUL, invalid UTF-8, long line, BOM) |
+| S6 | Quotes, `-`, `*`, `%`, `_`, `\`, `;` and SQL/command-like terms are searched as text; no raw SQL (lint), time limit overrun `503` | e2e S6 (`100%`, `a_b`, `C:\temp\…`, `'; DROP TABLE users; --` as text; short term `400` globally, works inside a repository); the `statement_timeout` error is recognized on real PostgreSQL (e2e); unit (timeout `503 search_timeout`); `pnpm lint` (`$queryRawUnsafe` forbidden) |
+| S7 | Qualifiers (`repo:`, `path:`, `ext:`, `lang:`, `case:yes`), pagination, the 1000 limit and facet counts are correct | e2e S7 (every qualifier; `case:yes`; `1000+` on 1006 rows, page 2, page 51 `400`, facet 1001; a file with the term in its path comes first even if it is outside the first 1001); web component tests (filter links add and remove the qualifier, Aa) |
+| S8 | Go to file works on every branch; the `t` shortcut opens it | e2e S8 (branch, commit OID, non-existent ref `404`, `ref:path` `404`, outsider `404`); web component test (`t`, filtering, Enter, error); smoke test |
+| S9 | Global search p95 < 2 s on 100 repositories / 1 GB of synthetic code (staging measurement) | §2: p95 972 ms, p50 147 ms, 320 requests |
+| S10 | Search flows in the smoke test; 0 CSP violations; searches are not in the audit log or the logs, rebuilds are in the audit log | smoke test 41/41 in development, 42/42 on HTTPS staging; 0 CSP violations; e2e S10 (search terms not in the audit log, `code_search.rebuild_requested` recorded with scope, AUDITOR reads but cannot rebuild) |
 
-## 4. Duman testi notları
+## 4. Smoke test notes
 
-- Geliştirme yığını (`localhost:8080`) duman testinin kendi veritabanına (`tayyar_smoke`) bağlanarak koşturuldu. Faz 17 migration'ı bu veritabanına uygulanmamıştı; ilk denemede uygulandı.
-- Faz 17 adımları:
-  1. ADMIN kendi ad alanında bir repo açtı ve uydurma bir kelime içeren dosyayı git ile gönderdi.
-  2. Dar ekranda `/` arama sayfasını repo kapsamıyla açtı.
-  3. Masaüstü genişliğinde `/` kutuya odaklandı. Liste "bu repoda" ve "tüm repolar" seçeneklerini gösterdi.
-  4. Sonuçta kelime vurgulandı. Dosyadaki `<img onerror>` metin olarak kaldı.
-  5. Tüm repolarda yan filtreler göründü.
-  6. Satır bağlantısı dosyayı açtı ve satırı işaretledi.
-  7. İkinci push birkaç saniyede aranabildi; eski içerik sonuçtan çıktı.
-  8. `t` ile dosya bulunup açıldı.
-  9. Yönetici kartı göründü.
-  10. DEVELOPER bu repoyu sonuçta görmedi; API `404` döndü.
-- **Duman testinin bulduğu iki ürün hatası** (ikisi de düzeltildi ve testlerle sabitlendi):
-  1. 768 pikselden dar ekranda kutu gizli olduğu için `/` görünmeyen bir alana odaklanıyordu. Artık arama sayfasını repo kapsamıyla açıyor; büyüteç bağlantısı da kapsamı koruyor.
-  2. Next.js istemci tarafı gezintide adresi `pushState` ile değiştiriyor; CSS `:target` bunu görmüyor. Arama sonucundan gelen satır vurgulanmıyordu. Satır artık `location.hash`'ten işaretleniyor.
-- **Faz 16'dan kalan bir hata da Faz 17 testlerinde bulundu:** tarayıcıdan yapılan ilk commit, boş repoyu "boş" olarak bırakıyordu (`is_empty`, `pushed_at` güncellenmiyordu). Bu yüzden boş repoya web'den eklenen ilk dosyada "Dosyaya git" `404` veriyordu. Düzeltildi ve `web-edit` e2e testine kontrol eklendi.
-- **HTTPS staging:** ilk koşuda 42 adımın hepsi geçti, CSP ihlali 0. Ancak iki beklenmeyen konsol satırı vardı: çıkış sırasında `/login?next=…` için Next.js'in arka plan RSC isteği `net::ERR_FAILED` ile kesildi ve Next.js normal sayfa açılışına döndü. Sayfa geçişinin yarıda kestiği bir istek gibi görünüyor; ürün hatası değil. Tekrar koşuda 42/42, beklenmeyen hata 0.
+- The development stack (`localhost:8080`) was run connected to the smoke test's own database (`tayyar_smoke`). The Phase 17 migration had not been applied to this database; it was applied on the first attempt.
+- Phase 17 steps:
+  1. ADMIN created a repository in their own namespace and pushed a file containing a made-up word with git.
+  2. On a narrow screen `/` opened the search page with the repository scope.
+  3. At desktop width `/` focused the box. The list showed the "in this repository" and "all repositories" options.
+  4. The word was highlighted in the result. The `<img onerror>` in the file stayed as text.
+  5. Facet filters showed across all repositories.
+  6. The line link opened the file and marked the line.
+  7. The second push was searchable within seconds; old content dropped out of the results.
+  8. A file was found and opened with `t`.
+  9. The administrator card showed.
+  10. DEVELOPER did not see this repository in the results; the API returned `404`.
+- **Two product bugs found by the smoke test** (both fixed and pinned with tests):
+  1. On screens narrower than 768 pixels the box is hidden, so `/` focused an invisible field. It now opens the search page with the repository scope; the magnifier link also keeps the scope.
+  2. Next.js changes the URL with `pushState` during client-side navigation; CSS `:target` does not see this. A line reached from a search result was not highlighted. The line is now marked from `location.hash`.
+- **A bug left over from Phase 16 was also found in the Phase 17 tests:** the first commit made from the browser left an empty repository marked "empty" (`is_empty`, `pushed_at` were not updated). So for the first file added to an empty repository from the web, "Go to file" returned `404`. Fixed, and a check was added to the `web-edit` e2e test.
+- **HTTPS staging:** in the first run all 42 steps passed, 0 CSP violations. But there were two unexpected console lines: during logout, Next.js's background RSC request for `/login?next=…` was cut off with `net::ERR_FAILED` and Next.js fell back to a normal page load. It looks like a request cut short by the page transition; not a product bug. On the rerun 42/42, 0 unexpected errors.
 
-**Tam e2e koşuları:** sayılar üçüncü koşudan.
+**Full e2e runs:** the counts are from the third run.
 
-1. **İlk koşu: 13 hata.**
-   - 8'i kod araması testleriydi. Bütün e2e test uygulamaları aynı veritabanını paylaşıyor ama her birinin Git deposu ayrı. Kod araması açık olan başka bir uygulama, bu dosyanın repolarını dizinlemeye çalışınca diski bulamıyor ve repoyu "hatalı" işaretliyordu. Üretimde tek uygulama ve tek depo olduğu için bu durum yalnızca testlere özgü. Test uygulamalarında kod araması artık varsayılan olarak kapalı; kod araması dosyası kendisi açıyor.
-   - 1'i gerçek bir eksikti: zamanlayıcı testi kayıtlı işleri listeliyor ve yeni `code-search-index` işini tanımıyordu. Kod araması açıkken bu işin kayıtlı olduğunu doğrulayan bir kontrol eklendi.
-   - Kalan 4 (alerts zaman aşımı, access yarış testi) tek başına geçti. Faz 16'da da görülen yük kaynaklı zaman aşımları.
-2. **İkinci koşu: 4 hata.**
-   - S4 yük altında 5 sn test sınırını aştı. Yarıda kalan dizinleme repoları kiralı tuttuğu için S5 ve S10 bekleyip vazgeçti. Kod araması testlerinin sınırı 60 sn yapıldı. Dizinleme yardımcısı artık kiralı repo için kısa aralıklarla bekliyor.
-   - 4. hata `ci-api`'deydi (aşağıdaki bilinen hata).
-3. **Üçüncü koşu: 712/712.**
+1. **First run: 13 failures.**
+   - 8 were code search tests. All e2e test applications share the same database but each has its own Git storage. Another application with code search enabled tried to index this file's repositories, could not find them on disk and marked the repository "failed". In production there is one application and one storage, so this only happens in tests. Code search is now off by default in test applications; the code search file turns it on itself.
+   - 1 was a real gap: the scheduler test lists the registered jobs and did not recognize the new `code-search-index` job. A check was added that verifies this job is registered when code search is on.
+   - The remaining 4 (alerts timeout, access race test) passed on their own. Load-related timeouts also seen in Phase 16.
+2. **Second run: 4 failures.**
+   - S4 exceeded the 5 s test limit under load. Because the interrupted indexing kept the repositories leased, S5 and S10 waited and gave up. The limit for code search tests was set to 60 s. The indexing helper now waits at short intervals for a leased repository.
+   - The 4th failure was in `ci-api` (the known bug below).
+3. **Third run: 712/712.**
 
-**Faz 12'den kalan, bu fazda bulunan bir hata (düzeltilmedi):** bir CI çalıştırmasının işleri `created_at` ile sıralanıyor. Bu değer `now()`, yani transaction başlangıcı; aynı çalıştırmanın bütün işlerinde aynı. Sıra bu yüzden veritabanının döndürdüğü sıraya kalıyor. İkinci e2e koşusunda `ci-api` testi `lint`'i `build`'den önce buldu; test tek başına geçiyor. Kalıcı çözüm işlere bir sıra kolonu eklemek (migration). Faz 17'nin kapsamı dışında olduğu için açık konulara yazıldı.
+**A bug left over from Phase 12, found in this phase (not fixed):** the jobs of a CI run are sorted by `created_at`. This value is `now()`, i.e. the transaction start; it is the same for all jobs of the same run. So the order depends on the order the database returns. In the second e2e run the `ci-api` test found `lint` before `build`; the test passes on its own. The permanent fix is to add an order column to jobs (migration). Since it is outside Phase 17's scope, it was written to the open issues.
 
-## 5. Bilinen sınırlar
+## 5. Known limitations
 
-- **Yalnızca varsayılan dal aranıyor.** Diğer dallar ve geçmiş aranmıyor; "Dosyaya git" her dalda çalışıyor.
-- **Düz metin araması.** Düzenli ifade, sembol veya tanım araması yok. Her terim dosyanın herhangi bir yerinde geçmeli; satır yakınlığı aranmıyor.
-- **Genel aramada her terim en az 3 karakter olmalı.** Trigram indeksi için gerekli; repo içinde kısa terim aranabiliyor.
-- **Sonuç 1000'i aşınca sıra yaklaşık.** Sıralama, bulunan ilk 1001 eşleşme ile yolunda terim geçenler arasında yapılıyor (§2).
-- **Dizin diskte yer tutuyor.** Gerçek kodda kod boyutunun 2–3 katı beklenmeli. Sistem sayfasındaki kart boyutu gösteriyor; `CODE_SEARCH_ENABLED=false` dizinlemeyi durduruyor.
-- **ADMIN ve AUDITOR genel aramada yalnızca üyeliklerini görüyor** (ürün sahibi kararı). Diğer repolarda repo içinden arayabiliyorlar.
+- **Only the default branch is searched.** Other branches and history are not searched; "Go to file" works on every branch.
+- **Plain text search.** No regular expression, symbol or definition search. Every term must appear somewhere in the file; line proximity is not considered.
+- **In global search every term must be at least 3 characters.** Required for the trigram index; short terms can be searched inside a repository.
+- **When results exceed 1000, the order is approximate.** Sorting is done among the first 1001 matches found and those with the term in their path (§2).
+- **The index takes disk space.** For real code expect 2–3 times the code size. The card on the system page shows the size; `CODE_SEARCH_ENABLED=false` stops indexing.
+- **ADMIN and AUDITOR see only their memberships in global search** (product owner decision). They can search other repositories from inside the repository.

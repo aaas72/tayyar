@@ -78,6 +78,8 @@ services:
       # Shared with git-ssh (ADR-040 §2); unset = SSH refuses every login.
       GIT_SSH_INTERNAL_TOKEN: ${GIT_SSH_INTERNAL_TOKEN:-}
       GIT_SSH_URL: ${GIT_SSH_URL:-ssh://git@127.0.0.1:2222}
+      # Language of e-mails and server messages for people without one (ADR-084/085).
+      TAYYAR_DEFAULT_LOCALE: ${TAYYAR_DEFAULT_LOCALE:-en}
       # Shared with the CI runner (ADR-060 §4); unset = CI runs stay queued.
       CI_RUNNER_TOKEN: ${CI_RUNNER_TOKEN:-}
       # Pages (ADR-066 §2): sites at http://<label>.pages.localhost:8080
@@ -174,7 +176,7 @@ services:
     networks: [app]
     environment:
       # interface language for people who have not chosen one (ADR-084): tr | en
-      TAYYAR_DEFAULT_LOCALE: ${TAYYAR_DEFAULT_LOCALE:-tr}
+      TAYYAR_DEFAULT_LOCALE: ${TAYYAR_DEFAULT_LOCALE:-en}
     read_only: true
     tmpfs:
       - /tmp

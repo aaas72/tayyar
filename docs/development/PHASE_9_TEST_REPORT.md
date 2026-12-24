@@ -1,178 +1,178 @@
-# Faz 9 Test Raporu: Yönetim, Audit, E-posta, Yedek
+# Phase 9 Test Report: Administration, Audit, Email, Backup
 
-> **Tarih:** 2026-12-07 · **Kapsam:** P9-01 – P9-13 ([plan](PHASE_9_IMPLEMENTATION_PLAN.md), [ADR-048](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-048) – [ADR-055](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-055)) · **Durum:** Ürün sahibi onayladı (2026-12-07).
+> **Date:** 2026-12-07 · **Scope:** P9-01 – P9-13 ([plan](PHASE_9_IMPLEMENTATION_PLAN.md), [ADR-048](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-048) – [ADR-055](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-055)) · **Status:** Approved by the product owner (2026-12-07).
 
-## 1. Özet
+## 1. Summary
 
-Faz 9 kapsamının tamamı uygulandı ve test edildi. Faz sırasında ürün sahibinin geri bildirimiyle bir arayüz turu da yapıldı (§6).
+The entire Phase 9 scope was implemented and tested. During the phase, an interface round was also done based on the product owner's feedback (§6).
 
-- **Audit mühürleme (ADR-049):** Hash zinciri veritabanında `audit_seal()` ile hesaplanıyor; `tayyar_app` ve şema sahibi mühür kolonlarına dokunamıyor. Kurcalanan, silinen ve sonradan gelen kayıtlar, yeniden hesaplanmış zincir (çapa dosyasıyla) yakalanıyor.
-- **Audit arayüzü:** Filtreler, yerinde ayrıntı, CSV/NDJSON dışa aktarma (formül kaçışı, en çok 100 000 satır, dışa aktarma da audit'e yazılıyor), zincir durumu ve "Şimdi doğrula".
-- **Yönetim paneli:** Genel bakış kartları (Git depolama, yedek, uzlaştırma, audit zinciri, e-posta, geri yükleme), projeler, bakım geçmişi; AUDITOR yalnızca okuyor, diğer roller `403`.
-- **E-posta (ADR-048):** SMTP ayarla açılıyor; outbox, yeniden deneme, gönderilince gövde silme, düz metin. SMTP parolası yalnızca dosyadan okunuyor, yanıtlarda ve günlüklerde yok.
-- **Self-servis parola sıfırlama:** Hesabın varlığını belli etmeyen yanıt; 30 dakika, tek kullanım, limitler, oturum iptali. E-posta kapalıyken uç yok.
-- **Davet e-postayla (ADR-053):** Aktivasyon ve yönetici sıfırlama bağlantıları kullanıcının e-postasına gidiyor; e-posta kapalıysa bağlantı yöneticiye bir kez gösteriliyor.
-- **Bildirim e-postaları:** Kullanıcının tercihine uyuyor, askıdaki kullanıcıya gitmiyor, içerikte yorum metni yok.
-- **Yedek, geri yükleme, uzlaştırma (ADR-050):**
-  - Yedek şifreli, imzalı ve tutarlı. Yazma dondurması sırasında yazmalar `503` alıyor; hata olsa da dondurma kalkıyor.
-  - Geri yükleme yalnızca boş hedefe yapılıyor; ardından `fsck` ve uzlaştırma çalışıyor.
-  - Uzlaştırma raporluyor; `--apply` yalnızca güvenli onarımları yapıyor.
-  - **Çıkış kriteri I8 karşılandı:** yedekten yeni ortama geri yükleme hem e2e'de hem gerçek Docker imajlarıyla denendi (§5).
-- **Güvenlik testleri:**
-  - ZAP: kritik ve yüksek bulgu yok ([rapor](../security/ZAP_REPORT_PHASE_9.md)).
-  - `pnpm audit --audit-level high` temiz. **Çıkış kriteri I10 karşılandı.**
-- **Yaygın parola listesi (ADR-051):** 72 988 parola, çevrimdışı ve tekrarlanabilir biçimde üretiliyor.
-- **MFA'yı geliştirmede kapatma (ADR-052):** `MFA_ENFORCE=false` yalnızca üretim dışında kabul ediliyor; Docker yığınında API bu ayarla açılmadı (§5).
+- **Audit sealing (ADR-049):** The hash chain is computed in the database with `audit_seal()`; `tayyar_app` and the schema owner cannot touch the seal columns. Tampered, deleted and late-arriving records and a recomputed chain (with the anchor file) are caught.
+- **Audit interface:** Filters, inline details, CSV/NDJSON export (formula escaping, at most 100 000 rows, the export itself is also written to the audit log), chain status and "Verify now".
+- **Admin panel:** Overview cards (Git storage, backup, reconciliation, audit chain, email, restore), projects, maintenance history; AUDITOR only reads, other roles `403`.
+- **Email (ADR-048):** SMTP is enabled via settings; outbox, retry, body deleted once sent, plain text. The SMTP password is only read from a file and is not in responses or logs.
+- **Self-service password reset:** A response that does not reveal whether the account exists; 30 minutes, single use, limits, session revocation. No endpoint when email is off.
+- **Invitation by email (ADR-053):** Activation and administrator reset links go to the user's email; if email is off, the link is shown to the administrator once.
+- **Notification emails:** Follow the user's preference, are not sent to a suspended user, no comment text in the content.
+- **Backup, restore, reconciliation (ADR-050):**
+  - The backup is encrypted, signed and consistent. Writes get `503` during the write freeze; the freeze is lifted even on failure.
+  - Restore is only done into an empty target; then `fsck` and reconciliation run.
+  - Reconciliation reports; `--apply` only performs safe repairs.
+  - **Exit criterion I8 met:** restoring from a backup to a new environment was tried both in e2e and with the real Docker images (§5).
+- **Security tests:**
+  - ZAP: no critical or high findings ([report](../security/ZAP_REPORT_PHASE_9.md)).
+  - `pnpm audit --audit-level high` clean. **Exit criterion I10 met.**
+- **Common password list (ADR-051):** 72 988 passwords, generated offline and reproducibly.
+- **Disabling MFA in development (ADR-052):** `MFA_ENFORCE=false` is only accepted outside production; in the Docker stack the API did not start with this setting (§5).
 
-Migration'lar: `20261206220000_phase9_audit_seal`, `20261206230000_phase9_audit_seal_horizon`, `20261207100000_phase9_email` (`pnpm db:drift`: "No difference detected"). Yeni npm bağımlılığı: `nodemailer` (ADR-048 §2, gerekçesiyle).
+Migrations: `20261206220000_phase9_audit_seal`, `20261206230000_phase9_audit_seal_horizon`, `20261207100000_phase9_email` (`pnpm db:drift`: "No difference detected"). New npm dependency: `nodemailer` (ADR-048 §2, with its justification).
 
-| Paket | Test | Sonuç |
+| Package | Tests | Result |
 |---|---|---|
-| `scripts` (yasak API denetleyicisi) | 6 | ✅ 6/6 |
+| `scripts` (forbidden API checker) | 6 | ✅ 6/6 |
 | `apps/git-ssh` | 24 | ✅ 24/24 |
-| `packages/shared` (Faz 9: +4) | 187 | ✅ 187/187 |
-| `apps/api` unit (Faz 9: +53) | 434 | ✅ 434/434 |
-| `apps/api` e2e (gerçek PostgreSQL `tayyar_test`, `tayyar_app`, gerçek `git`, `pg_dump`/`pg_restore`, test SMTP sunucusu; Faz 9: +70) | 561 | ✅ 561/561 (45 dosya, iki kez üst üste) |
-| `apps/web` (Faz 9: +94) | 322 | ✅ 322/322 |
-| Tarayıcı duman testi (`apps/web/scripts/ui-smoke.mjs`, Chrome, production build, Mailpit) | 28 adım | ✅ (bkz. §4) |
-| Docker yığını (gerçek imajlar, nginx; yedek → geri yükleme → uzlaştırma) | 14 kontrol | ✅ (bkz. §5) |
-| OWASP ZAP (Docker yığını) | 4 tarama | ✅ kritik/yüksek 0 |
+| `packages/shared` (Phase 9: +4) | 187 | ✅ 187/187 |
+| `apps/api` unit (Phase 9: +53) | 434 | ✅ 434/434 |
+| `apps/api` e2e (real PostgreSQL `tayyar_test`, `tayyar_app`, real `git`, `pg_dump`/`pg_restore`, test SMTP server; Phase 9: +70) | 561 | ✅ 561/561 (45 files, twice in a row) |
+| `apps/web` (Phase 9: +94) | 322 | ✅ 322/322 |
+| Browser smoke test (`apps/web/scripts/ui-smoke.mjs`, Chrome, production build, Mailpit) | 28 steps | ✅ (see §4) |
+| Docker stack (real images, nginx; backup → restore → reconciliation) | 14 checks | ✅ (see §5) |
+| OWASP ZAP (Docker stack) | 4 scans | ✅ critical/high 0 |
 
-`pnpm lint` (yasak API kontrolü dahil), `pnpm typecheck`, `pnpm db:drift` ve `pnpm build` temiz.
+`pnpm lint` (including the forbidden API check), `pnpm typecheck`, `pnpm db:drift` and `pnpm build` are clean.
 
 ```bash
 pnpm db:up && pnpm db:migrate
 pnpm lint && pnpm test && pnpm test:e2e && pnpm build
 ```
 
-## 2. Tamamlanma kriterleri (I1–I12) ve testler
+## 2. Completion criteria (I1–I12) and tests
 
-| # | Kriter | Kanıt | Sonuç |
+| # | Criterion | Evidence | Result |
 |---|---|---|---|
-| I1 | Yönetim paneli | e2e `admin-system` (6): ADMIN ve AUDITOR okuyor, USER `403`, anonim `401`; sayılar veritabanıyla birebir (§7.3); disk eşikleri, yazma dondurma ve `storage_full`, SMTP özeti (kimlik bilgisi yok), son çalışmalar, proje araması ve sayfalama. `restore` e2e: uzlaştırma API'si ADMIN `202`, aynı anda ikincisi `409`, yalnızca rapor; çalışmaları ADMIN ve AUDITOR okur, diğerleri `403`. `security-phase9` e2e: yönetim uçları PAT'i (`api:write` olsa da) reddediyor; proje listesindeki kullanıcı metni HTML değil JSON. Bileşen: özet 6, projeler 3, bakım 5; yönetim rotası kapsama testi (20, mutasyonla doğrulandı). Duman testi: kartlar, sol menüde yönetim sayfaları, USER `/admin/users`'tan ana sayfaya yönleniyor | ✅ |
-| I2 | Audit arayüzü | e2e `audit-chain` (11; 4'ü bu kriter için): filtreler (eylem öneki, aktör, tarih, repo adı), kayıtta mühür bilgisi; CSV'de formül hücresi (`=HYPERLINK(…)`) başına `'` konarak etkisizleştiriliyor, NDJSON değeri olduğu gibi veriyor, iki dışa aktarma da audit'e yazılıyor; ADMIN ve AUDITOR dışında liste, zincir, doğrulama ve dışa aktarma `403`. Bileşen (11): metadata düz metin (XSS yükü metin olarak), filtre → liste ve dışa aktarma bağlantısı, doğrulama sonuçları. Duman testi: filtre, ayrıntı, CSV indirme (`text/csv`, `attachment`), `audit.exported`'ın listede görünmesi, "Şimdi doğrula" | ✅ |
-| I3 | Mühürleme | e2e `audit-chain` (7'si bu kriter için): hash belgelenen tanımla bağımsız hesaplanıyor; `tayyar_app` ve şema sahibinin mühür dışı değişikliği trigger tarafından reddediliyor; geri alınan transaction'da değiştirilen ve silinen kayıt, mühürlüler arasında mühürsüz kalan (geç) kayıt, çapa uyuşmazlığı ve eksik satır yakalanıyor | ✅ |
-| I4 | E-posta | Unit (11): başlık enjeksiyonu, şablonlar, yeniden deneme takvimi, hata kodu, ayar kuralları (TLS'siz parola reddi, üretimde `none` yalnızca localhost). e2e `email` (9): test SMTP sunucusuna gerçek gönderim, şifreli token, `4xx` sonrası yeniden deneme, 5 denemede `FAILED`, `5xx` hemen `FAILED`, gövdenin silinmesi (veritabanı kısıtı), askıdaki hesap, e-posta kapalıyken `409`, temizlik. `account-link-email` (4): davet ve yönetici sıfırlaması e-postayla, bağlantı yanıtta yok. Duman testi: davet ve sıfırlama Mailpit'e gerçekten gitti, yalnızca düz metin | ✅ |
-| I5 | Self-servis sıfırlama | e2e `forgot-password` (7): var olan ve olmayan hesaba aynı yanıt ve aynı süre (≥ 400 ms), bağlantıyla tek kullanımlık sıfırlama, tüm oturumların kapanması, 31. dakikada ret, hesap (15 dk'da 1, günde 5) ve IP (dakikada 5) limitleri, askıdaki ve etkinleştirilmemiş hesap, Origin; e-posta kapalıyken `404`. Bileşen 5. Duman testi: bilinmeyen hesapta da aynı mesaj; e-postadaki bağlantıyla yeni parola, token adres çubuğundan siliniyor, eski parola reddediliyor | ✅ |
-| I6 | Bildirim e-postaları | e2e `notification-email` (4): tercih kapalıyken yok, inceleme isteği e-postası, eylemi yapana gitmiyor, yorum metni e-postada yok, e-posta kapalıyken yalnızca uygulama içi. Unit 2, bileşen 2 | ✅ |
-| I7 | Yedek | Unit (11): parça takası/atma/çevirme/kesme, yanlış anahtar ve etiket, manifest imzası; hata mesajlarında değer yok. e2e `backup` (4): dondurma sırasında web yazması `503`, şifresi çözülen döküm `PGDMP`, bundle'da `main`, düz dosya kalmıyor; `pg_dump` hatasında dondurma kalkıyor ve yarım dizin siliniyor; var olan dondurmada başlamıyor; saklama süresi. Docker: gerçek imajda 5 repo, dondurma 5,1 sn | ✅ |
-| I8 | Geri yükleme testi (çıkış kriteri) | e2e `restore` (4, CI'da da çalışıyor): yeni veritabanı ve storage'a geri yükleme sonrası PR/kullanıcı satırları, audit sırası, ref'ler birebir; `tayyar_app` yetkileri ve hook yolu; değiştirilmiş manifest/bundle ve yanlış anahtar hedefe dokunmadan reddediliyor. Docker (§5): gerçek imajlarla yedek → boş veritabanı ve volume'e geri yükleme → `fsck` temiz, 5 reponun ref'leri birebir, sayılar ve ilk 72 audit kaydı aynı; geri yüklenen kurulumda giriş, MFA, PAT ve nginx üzerinden `git clone` | ✅ |
-| I9 | Uzlaştırma | e2e `restore`: her bulgu türü (diskte olmayan repo, sahipsiz dizin, objesi olmayan PR head'i, tag'i olmayan sürüm, bitmemiş push), raporun hiçbir şeyi değiştirmemesi, `--apply` ile onarım, 1 saatlik yaş eşiği. Docker: kimlik adlı sahipsiz dizin raporlandı ve `--apply` ile `trash/`'e taşındı; adı kimlik olmayan dizin yalnızca raporlandı | ✅ |
-| I10 | Güvenlik testleri (çıkış kriteri) | ZAP: kimliksiz ve oturumlu tam tarama, 91 uçlu derin aktif tarama, doğrulama taraması: kritik/yüksek 0; orta bulgular düzeltildi ve yeniden taramayla doğrulandı ([rapor](../security/ZAP_REPORT_PHASE_9.md)). CI'da `pnpm audit --audit-level high` temiz. `security-phase9` e2e (4: Origin, yönetim uçlarında PAT reddi, API CSP'si, JSON'da kullanıcı metni), kimlik formları bileşen testleri (6) | ✅ |
-| I11 | Web | Duman testi: 28 adımda **0 CSP ihlali, 0 beklenmeyen konsol hatası**; enjekte edilen satır içi olay işleyicisi CSP ile engelleniyor; web depolamasında token yok (MFA önerisi tercihi yalnızca "Gizle"ye basınca yazılıyor). Kullanıcı içeriği (audit metadata, README, PR, sürüm başlığı, etiket mesajı) yalnızca metin | ✅ |
-| I12 | Mevcut testler | Faz 1–8 testleri geçiyor; yeni rotalar route kapsama testinde; CI yeşil (son commit'ler) | ✅ |
+| I1 | Admin panel | e2e `admin-system` (6): ADMIN and AUDITOR read, USER `403`, anonymous `401`; counts match the database exactly (§7.3); disk thresholds, write freeze and `storage_full`, SMTP summary (no credentials), latest runs, project search and pagination. `restore` e2e: reconciliation API ADMIN `202`, a second one at the same time `409`, report only; runs are readable by ADMIN and AUDITOR, others `403`. `security-phase9` e2e: admin endpoints reject a PAT (even with `api:write`); user text in the project list is JSON, not HTML. Component: overview 6, projects 3, maintenance 5; admin route coverage test (20, verified by mutation). Smoke test: cards, admin pages in the left menu, USER is redirected from `/admin/users` to the home page | ✅ |
+| I2 | Audit interface | e2e `audit-chain` (11; 4 of them for this criterion): filters (action prefix, actor, date, repository name), seal information on the record; in CSV a formula cell (`=HYPERLINK(…)`) is neutralized by prefixing it with `'`, NDJSON returns the value as is, both exports are written to the audit log; outside ADMIN and AUDITOR, list, chain, verification and export are `403`. Component (11): metadata as plain text (XSS payload as text), filter → list and export link, verification results. Smoke test: filter, details, CSV download (`text/csv`, `attachment`), `audit.exported` appearing in the list, "Verify now" | ✅ |
+| I3 | Sealing | e2e `audit-chain` (7 of them for this criterion): the hash is computed independently with the documented definition; a non-seal change by `tayyar_app` and the schema owner is rejected by the trigger; a record modified and deleted in a rolled-back transaction, an (late) unsealed record left between sealed ones, an anchor mismatch and a missing line are caught | ✅ |
+| I4 | Email | Unit (11): header injection, templates, retry schedule, error code, settings rules (password without TLS rejected, `none` in production only for localhost). e2e `email` (9): real delivery to a test SMTP server, encrypted token, retry after `4xx`, `FAILED` after 5 attempts, `5xx` immediately `FAILED`, deletion of the body (database constraint), suspended account, `409` when email is off, cleanup. `account-link-email` (4): invitation and administrator reset by email, the link is not in the response. Smoke test: the invitation and reset really went to Mailpit, plain text only | ✅ |
+| I5 | Self-service reset | e2e `forgot-password` (7): the same response and the same duration (≥ 400 ms) for existing and non-existing accounts, single-use reset via the link, all sessions closed, rejection at the 31st minute, account (1 per 15 min, 5 per day) and IP (5 per minute) limits, suspended and non-activated account, Origin; `404` when email is off. Component 5. Smoke test: the same message for an unknown account too; new password via the link in the email, the token is removed from the address bar, the old password is rejected | ✅ |
+| I6 | Notification emails | e2e `notification-email` (4): none when the preference is off, review request email, not sent to the person who performed the action, no comment text in the email, in-app only when email is off. Unit 2, component 2 | ✅ |
+| I7 | Backup | Unit (11): chunk swap/drop/flip/truncate, wrong key and tag, manifest signature; no values in error messages. e2e `backup` (4): web write `503` during the freeze, the decrypted dump is `PGDMP`, `main` in the bundle, no plain files left; on a `pg_dump` failure the freeze is lifted and the partial directory is deleted; does not start when a freeze exists; retention. Docker: 5 repositories in the real image, freeze 5.1 s | ✅ |
+| I8 | Restore test (exit criterion) | e2e `restore` (4, also runs in CI): after restoring to a new database and storage, PR/user rows, audit order, refs identical; `tayyar_app` privileges and hook path; a modified manifest/bundle and a wrong key are rejected without touching the target. Docker (§5): with the real images backup → restore into an empty database and volume → `fsck` clean, refs of 5 repositories identical, counts and the first 72 audit records the same; sign-in, MFA, PAT and `git clone` via nginx on the restored installation | ✅ |
+| I9 | Reconciliation | e2e `restore`: every finding type (repository not on disk, orphan directory, PR head without its object, release without its tag, unfinished push), the report changes nothing, repair with `--apply`, 1-hour age threshold. Docker: an orphan directory named with an ID was reported and moved to `trash/` with `--apply`; a directory whose name is not an ID was only reported | ✅ |
+| I10 | Security tests (exit criterion) | ZAP: unauthenticated and authenticated full scan, deep active scan with 91 endpoints, verification scan: critical/high 0; medium findings were fixed and verified with a rescan ([report](../security/ZAP_REPORT_PHASE_9.md)). `pnpm audit --audit-level high` clean in CI. `security-phase9` e2e (4: Origin, PAT rejection on admin endpoints, API CSP, user text in JSON), identity forms component tests (6) | ✅ |
+| I11 | Web | Smoke test: **0 CSP violations, 0 unexpected console errors** in 28 steps; an injected inline event handler is blocked by CSP; no token in web storage (the MFA suggestion preference is only written when "Hide" is pressed). User content (audit metadata, README, PR, release title, tag message) is text only | ✅ |
+| I12 | Existing tests | Phase 1–8 tests pass; new routes are in the route coverage test; CI green (latest commits) | ✅ |
 
-## 3. Mutasyon (bozma) denemeleri
+## 3. Mutation (breaking) attempts
 
-Testlerin gerçekten bir şeyi yakaladığını görmek için kod bilerek bozuldu; test kırıldı, kod geri alındı. İş kalemlerinin ayrıntısı [PROJECT_STATUS](../PROJECT_STATUS.md)'ta.
+To see that the tests really catch something, the code was broken on purpose; the test failed, the code was reverted. Details of the work items are in [PROJECT_STATUS](../PROJECT_STATUS.md).
 
-| İş | Deneme | Yakalayan |
+| Work | Attempt | Caught by |
 |---|---|---|
-| P9-02 mühürleme | 2 deneme | `audit-chain` e2e |
-| P9-05 e-posta | 2 deneme | `email` e2e |
-| P9-06 sıfırlama | 2 deneme | `forgot-password` e2e |
-| P9-07 bildirim e-postası | 1 deneme | `notification-email` e2e |
-| P9-08 yedek | `finally` içindeki dondurma kaldırma silindi | `backup` e2e |
-| P9-09 uzlaştırma | 1 saatlik yaş eşiği ve tek seferde bir çalıştırma kontrolü kaldırıldı | `restore` e2e |
-| P9-11 güvenlik | Bir yönetim rotası rol listesinden çıkarıldı | route kapsama unit |
-| Arayüz turu | Giriş sayfasındaki fazla "Giriş" bağlantısı geri getirildi | kabuk bileşen testi |
-| Duman testi bulgusu | `SidePanel` eski hâline döndürüldü (odak "Kapat"ta) | `side-panel` bileşen testi (§4) |
-| Rapor hazırlığı | Genel bakışta aktif repo sayısı silinmişleri de saydı | `admin-system` e2e (§7.3) |
-| Rapor hazırlığı | İki advisory lock anahtarı çakıştırıldı; migration'daki anahtar kayıttan çıkarıldı | `advisory-locks` unit (§7.4) |
+| P9-02 sealing | 2 attempts | `audit-chain` e2e |
+| P9-05 email | 2 attempts | `email` e2e |
+| P9-06 reset | 2 attempts | `forgot-password` e2e |
+| P9-07 notification email | 1 attempt | `notification-email` e2e |
+| P9-08 backup | The freeze removal in `finally` was deleted | `backup` e2e |
+| P9-09 reconciliation | The 1-hour age threshold and the one-run-at-a-time check were removed | `restore` e2e |
+| P9-11 security | An admin route was removed from the role list | route coverage unit |
+| Interface round | The extra "Sign in" link on the sign-in page was brought back | shell component test |
+| Smoke test finding | `SidePanel` was reverted to its old state (focus on "Close") | `side-panel` component test (§4) |
+| Report preparation | The overview's active repository count also counted deleted ones | `admin-system` e2e (§7.3) |
+| Report preparation | Two advisory lock keys were made to collide; the key in the migration was removed from the registry | `advisory-locks` unit (§7.4) |
 
-## 4. Tarayıcı duman testi (P9-13)
+## 4. Browser smoke test (P9-13)
 
-`apps/web/scripts/ui-smoke.mjs`, Chrome (headless), production build (`next start`), gerçek nonce CSP. Testin kendi ortamı vardı: ayrı veritabanı `tayyar_smoke`, ayrı Git storage, API `:3021` (SMTP → Mailpit, `MFA_ENFORCE=true`), web `:3020`. Geliştirme veritabanına ve sunucularına dokunulmadı. Faz 2–8 adımları yeni arayüze (sol menü, yeni terimler, Kullanıcılar ekranı) göre güncellendi. Faz 9 için eklenenler:
+`apps/web/scripts/ui-smoke.mjs`, Chrome (headless), production build (`next start`), real nonce CSP. The test had its own environment: a separate database `tayyar_smoke`, separate Git storage, API `:3021` (SMTP → Mailpit, `MFA_ENFORCE=true`), web `:3020`. The development database and servers were not touched. The Phase 2–8 steps were updated for the new interface (left menu, new terms, Users screen). Added for Phase 9:
 
-1. **Kullanıcılar:** Liste ve durum filtreleri görünüyor; oluşturma formu kapalı. "Yeni kullanıcı" sağ paneli modal iletişim kutusu olarak açıyor ve odak paneldeki ilk alana geliyor. Davet **e-postayla** gidiyor:
-   - Mailpit'teki e-posta yalnızca düz metin.
-   - Bağlantının token'ı yöneticinin ekranında yok.
-   - Arama yeni kullanıcıya daralıyor; durum "Davet bekliyor"; "Davet bekliyor" filtresi çalışıyor.
-2. **Yönetim:** Genel bakışta sayılar ve beş kart var, e-posta "açık"; yönetim sayfaları sol menüde. Audit:
-   - Eylem grubu ve aktörle filtre (`user.`, yönetici); ayrıntı açılıyor.
-   - CSV dışa aktarma: `200`, `text/csv`, `attachment`, filtreli.
-   - `audit.exported` listede görünüyor; "Şimdi doğrula" sonuç veriyor.
-3. **Parolamı unuttum:**
-   - Girişteki bağlantı forma götürüyor; var olan ve olmayan hesap için aynı mesaj çıkıyor.
-   - E-postadaki bağlantı açılınca token adres çubuğundan siliniyor ve yeni parola belirleniyor.
-   - Eski parola reddediliyor; kullanıcı yeni parolayla giriş yapıyor.
+1. **Users:** The list and status filters are visible; the create form is closed. "New user" opens the side panel as a modal dialog and focus moves to the first field in the panel. The invitation goes **by email**:
+   - The email in Mailpit is plain text only.
+   - The link's token is not on the administrator's screen.
+   - The search narrows down to the new user; status "Invited"; the "Invited" filter works.
+2. **Administration:** The overview has counts and five cards, email "on"; the admin pages are in the left menu. Audit:
+   - Filter by action group and actor (`user.`, administrator); details open.
+   - CSV export: `200`, `text/csv`, `attachment`, filtered.
+   - `audit.exported` appears in the list; "Verify now" returns a result.
+3. **Forgot my password:**
+   - The link on the sign-in page leads to the form; the same message appears for existing and non-existing accounts.
+   - When the link in the email is opened, the token is removed from the address bar and a new password is set.
+   - The old password is rejected; the user signs in with the new password.
 
-**Sonuç:** 28 adımın hepsi geçti; **0 CSP ihlali, 0 beklenmeyen konsol hatası**. `UI_SMOKE_SHOTS` ile Kullanıcılar, yeni kullanıcı paneli, genel bakış ve audit ekranlarının açık ve koyu temada görüntüleri alındı ve gözle kontrol edildi.
+**Result:** all 28 steps passed; **0 CSP violations, 0 unexpected console errors**. With `UI_SMOKE_SHOTS`, screenshots of the Users, new user panel, overview and audit screens were taken in light and dark themes and checked by eye.
 
-Duman testi iki sorun buldu, ikisi de düzeltildi:
+The smoke test found two problems, both fixed:
 
-- **`SidePanel` odağı yanlış yere koyuyordu (ürün hatası).** Odak ilk alan yerine başlıktaki "Kapat" düğmesine gidiyordu. Ayrıca etki her yeniden çizimde tekrar çalıştığı için yazarken odak kayabilirdi. Düzeltme: odak içerikteki ilk alana gidiyor ve yalnızca açılışta ayarlanıyor. Yeni bileşen testi (2) eski kodda kırılıyor.
-- **Test betiğinde yarış.** Temiz veritabanında yeni kullanıcı arama sonucu gelmeden listede göründüğü için kontrol erken çalışıyordu. Kontrol artık listenin daralmasını bekliyor.
+- **`SidePanel` put focus in the wrong place (product bug).** Focus went to the "Close" button in the header instead of the first field. Also, because the effect ran again on every re-render, focus could shift while typing. Fix: focus goes to the first field in the content and is only set on opening. The new component test (2) fails on the old code.
+- **Race in the test script.** On a clean database the new user appeared in the list before the search result arrived, so the check ran too early. The check now waits for the list to narrow down.
 
-Ekran görüntülerinde ayrıca bir görsel hata bulundu ve düzeltildi: "Zincir sağlam" mesajında iki onay simgesi vardı.
+A visual bug was also found in the screenshots and fixed: the "Chain intact" message had two check icons.
 
-Çalıştırmalar ve temizlik: dört çalıştırma yapıldı; ilk üçü yukarıdaki iki sorunda durdu, düzeltmelerden sonra dördüncüsü baştan sona geçti. Testin veritabanı her çalıştırmada silinip yeniden kuruldu ve sonunda silindi. Test API'si ve web süreçleri PID ile durduruldu.
+Runs and cleanup: four runs were done; the first three stopped at the two problems above, after the fixes the fourth passed from start to finish. The test database was dropped and recreated on every run and dropped at the end. The test API and web processes were stopped by PID.
 
-## 5. Docker yığını (P9-13)
+## 5. Docker stack (P9-13)
 
-`docker compose --profile full`, imajlar yeniden derlendi. Yığın geçici bir override ile ayrı bir veritabanına (`tayyar_smoke`) ve ayrı bir Git volume'üne yönlendirildi; geliştirme verisine dokunulmadı. Bakım komutları API imajında `docker compose run` ile çalıştı. Yedek dizini, anahtar ve şema sahibinin bağlantısı salt okunur secret dosyası olarak bağlandı ([runbook](../operations/RUNBOOK.md)).
+`docker compose --profile full`, images rebuilt. With a temporary override the stack was pointed at a separate database (`tayyar_smoke`) and a separate Git volume; development data was not touched. Maintenance commands ran in the API image with `docker compose run`. The backup directory, the key and the schema owner's connection were mounted as read-only secret files ([runbook](../operations/RUNBOOK.md)).
 
-| Kontrol | Sonuç |
+| Check | Result |
 |---|---|
-| Üretim modunda `MFA_ENFORCE=false` ile API açılmıyor: "MFA_ENFORCE: cannot be false in production (ADR-052)" | ✅ (beklenen ret) |
-| Demo verisi nginx üzerinden yüklendi (API geliştirme modunda): 7 kullanıcı, 3 proje, 5 repo, gerçek `git push` ile commit'ler, 3 PR, inceleme ve merge, 2 sürüm | ✅ |
-| API üretim moduna alındı (`NODE_ENV=production`, `MFA_ENFORCE=true`) | ✅ |
-| Yedek (gerçek imaj, `postgresql18-client`): dondurma 5,1 sn, döküm 124 277 bayt, 5 bundle, şifreli, imzalı manifest | ✅ |
-| Boş veritabanı ve boş volume'e geri yükleme: manifest ve 5 bundle doğrulandı, 5 repo, `fsck` hatası 0, uzlaştırma temiz | ✅ |
-| Kaynak ve hedef: kullanıcı, repo, PR, inceleme, sürüm, üye sayıları aynı; audit 1–72 birebir (sıra ve eylem özeti); hedefte yalnızca `maintenance.restore` ve `maintenance.reconcile` (SYSTEM) eklendi | ✅ |
-| 5 reponun ref'leri birebir (ad + obje), her birinde `git fsck` temiz | ✅ |
-| Aynı yedeği dolu hedefe geri yükleme: "REFUSED: the target database is not empty", çıkış 1, hedef değişmedi | ✅ |
-| Yığın geri yüklenen veritabanı ve volume'le üretim modunda açıldı; `/api/health/ready` `200` | ✅ |
-| Geri yüklenen yönetici parolası çalışıyor; üretim MFA istiyor (`MFA_ENROLLMENT`), TOTP kuruldu, oturum `ACTIVE` | ✅ |
-| Geri yüklenen PR'lar API'den geliyor; PAT oluşturuldu; nginx üzerinden `git clone`: 8 commit, `main` ve iki özellik dalı | ✅ |
-| Uzlaştırma: adı kimlik olmayan dizin yalnızca raporlandı (`--apply` dahil) | ✅ |
-| Kimlik adlı, 1 saatten eski sahipsiz repo: rapor "can_move_to_trash", `--apply` "moved_to_trash"; dizin `trash/`'te, sonraki raporda inceleme için görünüyor (hiçbir şey silinmez) | ✅ |
-| Yığın geliştirme yapılandırmasına döndü (`tayyar`, `git_storage`); geçici veritabanları, volume'ler ve secret dosyaları silindi | ✅ |
+| In production mode the API does not start with `MFA_ENFORCE=false`: "MFA_ENFORCE: cannot be false in production (ADR-052)" | ✅ (expected rejection) |
+| Demo data loaded via nginx (API in development mode): 7 users, 3 projects, 5 repositories, commits via real `git push`, 3 PRs, review and merge, 2 releases | ✅ |
+| API switched to production mode (`NODE_ENV=production`, `MFA_ENFORCE=true`) | ✅ |
+| Backup (real image, `postgresql18-client`): freeze 5.1 s, dump 124 277 bytes, 5 bundles, encrypted, signed manifest | ✅ |
+| Restore into an empty database and empty volume: manifest and 5 bundles verified, 5 repositories, 0 `fsck` errors, reconciliation clean | ✅ |
+| Source and target: user, repository, PR, review, release, member counts the same; audit 1–72 identical (order and action digest); on the target only `maintenance.restore` and `maintenance.reconcile` (SYSTEM) were added | ✅ |
+| Refs of the 5 repositories identical (name + object), `git fsck` clean in each | ✅ |
+| Restoring the same backup into a populated target: "REFUSED: the target database is not empty", exit 1, target unchanged | ✅ |
+| The stack started in production mode with the restored database and volume; `/api/health/ready` `200` | ✅ |
+| The restored administrator password works; production asks for MFA (`MFA_ENROLLMENT`), TOTP set up, session `ACTIVE` | ✅ |
+| Restored PRs come from the API; PAT created; `git clone` via nginx: 8 commits, `main` and two feature branches | ✅ |
+| Reconciliation: a directory whose name is not an ID was only reported (including `--apply`) | ✅ |
+| Orphan repository named with an ID, older than 1 hour: report "can_move_to_trash", `--apply` "moved_to_trash"; the directory is in `trash/`, visible for review in the next report (nothing is deleted) | ✅ |
+| The stack returned to the development configuration (`tayyar`, `git_storage`); temporary databases, volumes and secret files deleted | ✅ |
 
-**E-posta yığında test edilmedi.** `api` servisinde SMTP ayarı ve SMTP'ye çıkış ağı yok (ADR-048 §8: şirket relay'i ve `egress-smtp` ağı Faz 10'da). Üretimde API, localhost dışındaki bir SMTP sunucusuna şifresiz (`none`) bağlanmayı reddediyor. E-posta akışları gerçek Mailpit'le duman testinde (§4) ve test SMTP sunucusuyla e2e'de doğrulandı.
+**Email was not tested in the stack.** The `api` service has no SMTP setting and no egress network to SMTP (ADR-048 §8: the company relay and the `egress-smtp` network are in Phase 10). In production the API refuses to connect without encryption (`none`) to an SMTP server other than localhost. The email flows were verified with real Mailpit in the smoke test (§4) and with a test SMTP server in e2e.
 
-## 6. Ürün sahibi geri bildirimi ve arayüz turu (2026-12-07)
+## 6. Product owner feedback and interface round (2026-12-07)
 
-Ürün sahibi kullanıcı oluşturmayı ve genel görünümü kullanışsız buldu. 22 ekranın turundan sonra seçenekler görsel maketlerle soruldu ve önerilenler seçildi.
+The product owner found user creation and the overall look impractical. After a round of 22 screens, the options were asked with visual mockups and the recommended ones were chosen.
 
-- **ADR-053:** Davet ve yönetici sıfırlama bağlantıları e-postayla gidiyor.
-- **ADR-054:** e2e testleri ayrı veritabanında çalışıyor. Geliştirme veritabanı bir kez sıfırlandı (testlerden kalan 17 474 kullanıcı, 1 831 proje silindi) ve uydurma demo verisi yüklendi (`pnpm db:seed:demo`). Yönetim ekranlarındaki "başarısız" ve "sorun bulundu" uyarıları bu test kalıntılarından geliyordu.
+- **ADR-053:** Invitation and administrator reset links go by email.
+- **ADR-054:** e2e tests run on a separate database. The development database was reset once (17 474 users and 1 831 projects left over from tests were deleted) and made-up demo data was loaded (`pnpm db:seed:demo`). The "failed" and "problem found" warnings on the admin screens came from these test leftovers.
 - **ADR-055:**
-  - İkinci düzey menü sol menüye taşındı; Repolar ve Projeler tablo oldu.
-  - Kullanıcılar ekranı yenilendi: filtreler ve sayıları, "⋯" menüsü, sağ panel.
-  - Türkçe terimler: Dallar, Sürümler, Etiketler, İnceleyenler, Ek erişimler, SSH anahtarları, Klonla. "Pull request" ve "commit" aynı kaldı.
-  - Küçük düzeltmeler: Türkçe yedek hataları, "Sistem çalışıyor", gizlenebilir MFA önerisi, `/dashboard` yönlendirmesi, okunur görev kutuları.
+  - The second-level menu was moved to the left menu; Repositories and Projects became tables.
+  - The Users screen was redesigned: filters and their counts, "⋯" menu, side panel.
+  - Turkish terms: Dallar, Sürümler, Etiketler, İnceleyenler, Ek erişimler, SSH anahtarları, Klonla (Branches, Releases, Tags, Reviewers, Additional access, SSH keys, Clone). "Pull request" and "commit" stayed the same.
+  - Small fixes: Turkish backup errors, "System is running", dismissible MFA suggestion, `/dashboard` redirect, readable task boxes.
 
-Testleri: kabuk 4, Kullanıcılar 10, ana sayfa 2, `SidePanel` 2, proje ve repo listeleri; e2e: kullanıcı filtresi ve sayılar, proje sayıları, `pushedAt`.
+Tests: shell 4, Users 10, home page 2, `SidePanel` 2, project and repository lists; e2e: user filter and counts, project counts, `pushedAt`.
 
-## 7. Rapor hazırlanırken bulunan ve düzeltilenler
+## 7. Found and fixed while preparing the report
 
-1. **`SidePanel` odağı** (§4).
-2. **Audit doğrulama mesajında çift simge** (§4).
-3. **Kararsız e2e testi.** `admin-system` › "counts follow the data", tam koşuda bir kez düştü: aktif repo 262 geldi, test ≥ 263 bekliyordu. Neden ürün hatası değil, testin varsayımıydı. Test "önceki değer + 1"i alt sınır sayıyordu; oysa paralel çalışan dosyalar aynı veritabanında repo siliyor. Test artık API değerini o anki veritabanı sayımıyla birebir karşılaştırıyor: API isteğinden önce ve sonra sayılıyor, iki sayım aynıysa API'nin değeri de aynı olmalı. Bu, eskisinden daha sıkı bir kontrol: aktif repo sayısına silinmişleri katan bozuk kod artık yakalanıyor (§3).
-4. **Advisory lock anahtarı çakışmaları:**
-   - `admin:create` komutu, `audit_seal()`'ın kilidiyle (7 302 001) aynı anahtarı kullanıyordu. Komut mühürlemeyi gereksiz yere bekliyordu.
-   - Çöp kutusu temizleme işi, bildirim temizliğiyle (7 301 004) aynı anahtarı kullanıyordu. İkisi de "kilit alınamazsa bu turu atla" kullandığından biri arada sessizce atlanabiliyordu.
-   - Düzeltme: tüm anahtarlar `src/core/locks/advisory-locks.ts`'te tek yerde. Yeni unit testi anahtarların benzersiz olduğunu, migration'lardaki anahtarların kayıtta bulunduğunu ve kaynakta kayıt dışı sabit anahtar olmadığını denetliyor; iki bozma denemesini yakaladı (§3). Uygulanmış migration'lar değişmedi.
-5. **Belgede eksik:** kod `docs/operations` runbook'una referans veriyordu ama dosya yoktu. [`docs/operations/RUNBOOK.md`](../operations/RUNBOOK.md) yazıldı. README'ye e-posta, yedek ve Mailpit komutları ile runbook bağlantısı eklendi.
+1. **`SidePanel` focus** (§4).
+2. **Double icon in the audit verification message** (§4).
+3. **Flaky e2e test.** `admin-system` › "counts follow the data" failed once in a full run: active repositories came back as 262, the test expected ≥ 263. The cause was not a product bug but the test's assumption. The test treated "previous value + 1" as a lower bound; however, files running in parallel delete repositories in the same database. The test now compares the API value exactly with the database count at that moment: it counts before and after the API request, and if the two counts are the same, the API's value must be the same too. This is a stricter check than before: broken code that adds deleted repositories to the active repository count is now caught (§3).
+4. **Advisory lock key collisions:**
+   - The `admin:create` command used the same key as the lock of `audit_seal()` (7 302 001). The command waited for sealing unnecessarily.
+   - The trash cleanup job used the same key as notification cleanup (7 301 004). Since both use "skip this round if the lock cannot be taken", one of them could be silently skipped now and then.
+   - Fix: all keys are in one place in `src/core/locks/advisory-locks.ts`. A new unit test checks that the keys are unique, that the keys in migrations are in the registry and that there is no unregistered hard-coded key in the source; it caught two breaking attempts (§3). Applied migrations did not change.
+5. **Missing in the docs:** the code referred to a runbook in `docs/operations`, but the file did not exist. [`docs/operations/RUNBOOK.md`](../operations/RUNBOOK.md) was written. The email, backup and Mailpit commands and a link to the runbook were added to the README.
 
-## 8. Bilinen sınırlar
+## 8. Known limitations
 
-1. **Docker yığınında e-posta yok.** SMTP relay'i ve çıkış ağı Faz 10'da (ADR-048 §8). Yığında e-posta kapalı; davet bağlantısı yöneticiye gösteriliyor.
-2. **RPO/RTO hedefi yok** (ADR-050 §1, ürün sahibinin kararı). Yedek zamanlaması sunucuda kurulacak (runbook'ta systemd örneği). Uzak ve değiştirilemez kopya Faz 10'un ve sunucu yedeğinin işi.
-3. **Dondurma süresi repo sayısıyla büyür.** Dosya sistemi snapshot'ı yok (sunucunun dosya sistemi bilinmiyor). Yedek sırasında push'lar ve web yazmaları kısa süre `503` alıyor.
-4. **Yedek alma audit kaydına yazılmıyor.** Yalnızca `maintenance_runs`'ta ve yönetim panelinde görünüyor; geri yükleme ve uzlaştırma audit'e yazılıyor.
-5. **Audit çapa dosyası varsayılan olarak ayarlı değil.** Panel bunu uyarıyor. Değiştirilemez çapa hedefi Faz 10'da.
-6. **ZAP aktif taraması süreyle sınırlı.** Hız sınırının altında kalmak için tarama 60 dakikada kesildi; her kural her uca tam uygulanmamış olabilir ([rapor](../security/ZAP_REPORT_PHASE_9.md)).
-7. **Sahipsiz dizinler elle silinir.** Uzlaştırma hiçbir şey silmez; `--apply` sonrası `trash/`'teki dizin raporda kalır, operatör inceleyip siler.
-8. **Tarayıcı duman testi ve Docker yığını kontrolü CI'da çalışmıyor** (Chrome, Mailpit ve çalışan yığın gerekir); elle çalıştırıldı.
-9. **Demo verisi MFA'sız bir yönetici ister.** Bu yüzden yalnızca geliştirme modunda çalışır (`MFA_ENFORCE=false`); üretimde reddedilir.
+1. **No email in the Docker stack.** The SMTP relay and egress network are in Phase 10 (ADR-048 §8). In the stack email is off; the invitation link is shown to the administrator.
+2. **No RPO/RTO target** (ADR-050 §1, the product owner's decision). Backup scheduling will be set up on the server (systemd example in the runbook). A remote and immutable copy is the job of Phase 10 and of the server backup.
+3. **The freeze duration grows with the number of repositories.** No file system snapshot (the server's file system is unknown). During the backup, pushes and web writes get `503` for a short time.
+4. **Taking a backup is not written to the audit log.** It only appears in `maintenance_runs` and in the admin panel; restore and reconciliation are written to the audit log.
+5. **The audit anchor file is not configured by default.** The panel warns about this. An immutable anchor target is in Phase 10.
+6. **The ZAP active scan is limited by time.** To stay below the rate limit, the scan was cut off at 60 minutes; not every rule may have been fully applied to every endpoint ([report](../security/ZAP_REPORT_PHASE_9.md)).
+7. **Orphan directories are deleted by hand.** Reconciliation deletes nothing; after `--apply` the directory in `trash/` stays in the report, the operator reviews and deletes it.
+8. **The browser smoke test and the Docker stack check do not run in CI** (they need Chrome, Mailpit and a running stack); they were run by hand.
+9. **The demo data needs an administrator without MFA.** That is why it only runs in development mode (`MFA_ENFORCE=false`); it is rejected in production.
 
 ## 9. CI
 
-GitHub Actions `CI` iş akışı her commit'te çalışıyor:
+The GitHub Actions `CI` workflow runs on every commit:
 
 - lint, typecheck, unit
-- e2e: PostgreSQL servisi, `<db>_test` veritabanı, gerçek `git`, `pg_dump`/`pg_restore`; geri yükleme testi dahil
+- e2e: PostgreSQL service, `<db>_test` database, real `git`, `pg_dump`/`pg_restore`; including the restore test
 - migration drift, build, `pnpm audit --audit-level high`
-- Docker imajları ve imaj kontrolleri, gerçek `sshd` duman testi, gitleaks
+- Docker images and image checks, real `sshd` smoke test, gitleaks

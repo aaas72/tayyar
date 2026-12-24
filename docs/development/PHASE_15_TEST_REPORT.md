@@ -1,115 +1,115 @@
-# Faz 15 Test Raporu: Pages (statik siteler)
+# Phase 15 Test Report: Pages (static sites)
 
-> **Tarih:** 2026-12-13 · **Kapsam:** P15-01 – P15-11 ([plan](PHASE_15_IMPLEMENTATION_PLAN.md), [ADR-066](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-066), GitHub issue #1) · **Durum:** Ürün sahibi onayladı (2026-12-13)
+> **Date:** 2026-12-13 · **Scope:** P15-01 – P15-11 ([plan](PHASE_15_IMPLEMENTATION_PLAN.md), [ADR-066](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-066), GitHub issue #1) · **Status:** Approved by the product owner (2026-12-13)
 
-## 1. Özet
+## 1. Summary
 
-Bir repo, statik sitesini (HTML, CSS, JS, görsel) şirket içinde kendi adresinde yayınlayabiliyor: `https://<etiket>.<PAGES_DOMAIN>`. Ayar, repo ayarlarındaki **Pages** kartından yapılıyor.
+A repository can publish its static site (HTML, CSS, JS, images) inside the company at its own address: `https://<label>.<PAGES_DOMAIN>`. It is configured from the **Pages** card in the repository settings.
 
-- **Kaynak:**
-  - **Dal:** bir dalın bir klasörü. Klasör `git archive` ile çıkarılıyor ve katı tar okuyucusundan geçiyor. Kaynak dala her push'ta (web merge dahil) yeniden yayınlanıyor.
-  - **CI:** `.tayyar/ci.yml`'de bir işin `pages: { path: dist }` çıktısı. Runner, iş başarıyla bitince klasörü Docker arşiv API'siyle alıp iç API'ye akıtıyor. İşin sonucu bundan etkilenmiyor; yalnızca günlükte bir satır çıkıyor.
-- **Build:** kuyruk `SKIP LOCKED` ile alınıyor. Sınırlar: site boyutu, dosya sayısı, dosya boyutu. Yol kaçışı, bağlantı, aygıt ve PAX/GNU uzun ad saldırıları reddediliyor. Çıktı secret taramasından geçiyor; push kontrolü kapalı olsa bile. Taşıma atomik. Son 5 yayın saklanıyor; yayınlanmayan build'ler 24 saatte siliniyor.
-- **Önizleme:** açık her PR, head commit'iyle `<etiket>--pr-<n>` adresinde yayınlanıyor. PR kapanınca siliniyor. Önizlemeyi yalnızca repoyu okuyabilenler açabiliyor.
-- **Giriş el sıkışması:** sitenin kendi oturumu yoksa tarayıcı uygulamanın `/pages-auth` sayfasına gidiyor.
-  - Uygulama 60 sn geçerli, tek kullanımlık bir kod veriyor (veritabanında yalnızca SHA-256'sı duruyor).
-  - Site kodu bir kez kullanıp kendi `__Host-tayyar_pages` çerezini koyuyor (HttpOnly, Secure, SameSite=Lax).
-  - Uygulama çerezi uygulama alanından hiç çıkmıyor.
-  - Site oturumu ana oturuma bağlı ve en çok 12 saat sürüyor.
-- **Erişim:**
-  - *Repo erişimi olanlar* (varsayılan): üyelik üzerinden `repository.read`; ADMIN'in sistem rolü sayılmıyor.
-  - *Şirket geneli*: giriş yapan her aktif kullanıcı.
-  - Anonim erişim yok.
-  - Karar en çok 15 sn önbellekleniyor (ADR-066 §4.4).
-- **Sunum:**
-  - Yol çözümleme sırası: `index.html`, `.html` uzantısı, dizin yönlendirmesi, SPA, `404.html`.
-  - Sabit tür tablosu kullanılıyor.
-  - Başlıklar: CSP `frame-ancestors 'self'`, `nosniff`, `X-Robots-Tag: noindex`, `Referrer-Policy`, `Cache-Control: private`, `ETag`.
-  - Yalnızca GET ve HEAD kabul ediliyor.
-- **Yönetim:**
-  - Ayar değişiklikleri önceki değerleriyle audit'e yazılıyor.
-  - Geri alma (**Bu sürümü yayınla**) var.
-  - Sistem ADMIN'i siteyi gerekçeyle durdurup yeniden açabiliyor; bu `admin.pages_suspended` / `admin.pages_resumed` olarak, override işaretiyle kaydediliyor.
-  - Etiketler benzersiz ve ayrılmış adlar korunuyor.
-- **Arayüz:**
-  - Ayarlarda **Pages** kartı: kaynak, dal, klasör, görünürlük (şirket geneli için onay sorusu), önizleme, SPA, etiket, son yayınlar ve geri alma, yeniden yayınla, kapat, ADMIN durdurma.
-  - Repo başlığında yayındaki sitenin bağlantısı.
-  - PR sayfasında kontrollerin ve merge kutusunun üstünde **Önizleme** kutusu.
-  - CI çalıştırma sayfasında "Pages'e yüklendi" notu.
-  - `/pages-auth` sayfası ve erişim reddi sayfaları.
-  - Yönetim panelindeki disk kartında "Pages siteleri" satırı.
-- **Altyapı:**
-  - Nginx site `server` bloğunu başlangıçta `PAGES_DOMAIN`'den üretiyor (`envsubst`, çıktı `/tmp`).
-  - Ana blokta `/_pages/` 404 veriyor.
-  - Compose'a `PAGES_*` ortam değişkenleri ve `pages_tls_*` secret'ları eklendi.
-  - INSTALL §12 ve DISASTER_RECOVERY §5 güncellendi.
-  - Geri yüklemeden sonra dosyası olmayan dal build'leri yeniden kuruluyor; CI build'leri "CI'ı yeniden çalıştırın" notuyla düşüyor.
+- **Source:**
+  - **Branch:** a folder of a branch. The folder is extracted with `git archive` and passes through the strict tar reader. It is republished on every push to the source branch (including web merges).
+  - **CI:** the `pages: { path: dist }` output of a job in `.tayyar/ci.yml`. When the job finishes successfully, the runner fetches the folder with the Docker archive API and streams it to the internal API. The job's result is not affected by this; only one line appears in the log.
+- **Build:** the queue is taken with `SKIP LOCKED`. Limits: site size, file count, file size. Path traversal, link, device and PAX/GNU long name attacks are rejected. The output goes through secret scanning, even if the push check is off. The move is atomic. The last 5 publications are kept; unpublished builds are deleted after 24 hours.
+- **Preview:** every open PR is published with its head commit at the `<label>--pr-<n>` address. It is deleted when the PR closes. Only those who can read the repository can open the preview.
+- **Sign-in handshake:** if the site has no session of its own, the browser goes to the application's `/pages-auth` page.
+  - The application issues a single-use code valid for 60 s (only its SHA-256 is kept in the database).
+  - The site uses the code once and sets its own `__Host-tayyar_pages` cookie (HttpOnly, Secure, SameSite=Lax).
+  - The application cookie never leaves the application domain.
+  - The site session is bound to the main session and lasts at most 12 hours.
+- **Access:**
+  - *People with repository access* (default): `repository.read` via membership; the ADMIN's system role does not count.
+  - *Whole company*: every active user who is signed in.
+  - No anonymous access.
+  - The decision is cached for at most 15 s (ADR-066 §4.4).
+- **Serving:**
+  - Path resolution order: `index.html`, `.html` extension, directory redirect, SPA, `404.html`.
+  - A fixed type table is used.
+  - Headers: CSP `frame-ancestors 'self'`, `nosniff`, `X-Robots-Tag: noindex`, `Referrer-Policy`, `Cache-Control: private`, `ETag`.
+  - Only GET and HEAD are accepted.
+- **Administration:**
+  - Settings changes are written to the audit log with their previous values.
+  - Rollback (**Publish this version**) is available.
+  - A system ADMIN can stop the site with a justification and enable it again; this is recorded as `admin.pages_suspended` / `admin.pages_resumed`, with the override flag.
+  - Labels are unique and reserved names are protected.
+- **Interface:**
+  - **Pages** card in the settings: source, branch, folder, visibility (confirmation question for whole company), preview, SPA, label, latest publications and rollback, republish, disable, ADMIN stop.
+  - A link to the published site in the repository header.
+  - A **Preview** box on the PR page above the checks and the merge box.
+  - A "Deployed to Pages" note on the CI run page.
+  - The `/pages-auth` page and access denied pages.
+  - A "Pages sites" row in the disk card of the admin panel.
+- **Infrastructure:**
+  - Nginx generates the site `server` block at startup from `PAGES_DOMAIN` (`envsubst`, output in `/tmp`).
+  - In the main block `/_pages/` returns 404.
+  - `PAGES_*` environment variables and `pages_tls_*` secrets were added to compose.
+  - INSTALL §12 and DISASTER_RECOVERY §5 were updated.
+  - After a restore, branch builds without files are rebuilt; CI builds are dropped with a "rerun CI" note.
 
-Migration: `20261213120000_phase15_pages`. Yeni npm bağımlılığı yok.
+Migration: `20261213120000_phase15_pages`. No new npm dependency.
 
-| Paket | Test | Sonuç |
+| Package | Tests | Result |
 |---|---|---|
-| `packages/shared` (Faz 15: etiket kuralları ve türetme, ayar şeması, `ci.yml` `pages.path`, ayrılmış adlar) | 360 | ✅ 360/360 |
-| `apps/api` unit (Faz 15: gerçek `git` ile çıkarma, tar saldırı örnekleri, sınırlar, yol çözümleme, `PAGES_SCHEME` kuralı) | 602 | ✅ 602/602 |
-| `apps/api` e2e (gerçek PostgreSQL ve `git`; Faz 15: 3 yeni dosya, 29 test) | 692 | ✅ 690/690, 2 atlandı (Docker testleri, önceki fazlardaki gibi; gerçek Docker Pages testi ayrıca geçti); tek tam koşu, 60 dosya |
-| `apps/runner` (Faz 15: Pages yükleme akışı, gerçek Docker arşivi) | 44 | ✅ 39/39, 5 atlandı (Docker'sız); gerçek Docker testi `TAYYAR_DOCKER_TESTS=1` ile ayrıca geçti |
-| `apps/web` (Faz 15: ayar kartı 8, önizleme kutusu 3, `/pages-auth` 4, CI notu ve başlık bağlantısı 1, disk satırı) | 390 | ✅ 390/390 |
-| `pnpm lint`, `typecheck`, yasak API denetimi | – | ✅ temiz |
-| Nginx yapılandırması (`nginx -t`, geliştirme ve üretim şablonları), `docker compose config` | – | ✅ |
-| Tarayıcı duman testi (geliştirme, Chrome; Pages adımları eklendi) | 37 adım | ✅ 37/37, CSP ihlali 0 |
-| Tarayıcı duman testi (HTTPS staging, ayrı site alan adı `pages.staging.test`, SSH dahil) | 38 adım | ✅ 38/38, CSP ihlali 0 |
-| `pnpm db:drift`, `pnpm build` | – | ✅ fark yok, build temiz |
-| gitleaks (Faz 15 commit'leri ve değişen dosyalar) | – | ✅ bulgu yok |
+| `packages/shared` (Phase 15: label rules and derivation, settings schema, `ci.yml` `pages.path`, reserved names) | 360 | ✅ 360/360 |
+| `apps/api` unit (Phase 15: extraction with real `git`, tar attack samples, limits, path resolution, `PAGES_SCHEME` rule) | 602 | ✅ 602/602 |
+| `apps/api` e2e (real PostgreSQL and `git`; Phase 15: 3 new files, 29 tests) | 692 | ✅ 690/690, 2 skipped (Docker tests, as in earlier phases; the real Docker Pages test passed separately); a single full run, 60 files |
+| `apps/runner` (Phase 15: Pages upload flow, real Docker archive) | 44 | ✅ 39/39, 5 skipped (without Docker); the real Docker test passed separately with `TAYYAR_DOCKER_TESTS=1` |
+| `apps/web` (Phase 15: settings card 8, preview box 3, `/pages-auth` 4, CI note and header link 1, disk row) | 390 | ✅ 390/390 |
+| `pnpm lint`, `typecheck`, forbidden API check | – | ✅ clean |
+| Nginx configuration (`nginx -t`, development and production templates), `docker compose config` | – | ✅ |
+| Browser smoke test (development, Chrome; Pages steps added) | 37 steps | ✅ 37/37, 0 CSP violations |
+| Browser smoke test (HTTPS staging, separate site domain `pages.staging.test`, including SSH) | 38 steps | ✅ 38/38, 0 CSP violations |
+| `pnpm db:drift`, `pnpm build` | – | ✅ no difference, build clean |
+| gitleaks (Phase 15 commits and changed files) | – | ✅ no findings |
 
-**Duman testi notları:**
+**Smoke test notes:**
 
-- Geliştirme yığını (`localhost:8080`, siteler `*.pages.localhost:8080`) duman testinin kendi veritabanına (`tayyar_smoke`) bağlanarak koşturuldu. Geliştirme verisine dokunulmadı.
-- Pages adımları:
-  - Ayarlardan açılan dal sitesinin ilk yayını 6 sn'de hazırdı (O1: ≤ 1 dk).
-  - Site, tek kullanımlık kodla açıldı: adreste kod kalmadı ve JS çerez okuyamadı.
-  - Sitenin JS'i uygulama API'sini okuyamadı (CORS) ve uygulamadan çıkış yaptıramadı (Origin/CSRF).
-  - Push siteyi güncelledi; listeden geri alma çalıştı.
-  - PR önizlemesi merge kutusunun üstünde göründü. Önizlemenin JS'i ana siteyi okuyamadı.
-  - CI kaynağında işin `dist` çıktısı yayına girdi ve çalıştırma sayfasında not göründü.
-  - Repoya erişimi olmayan DEVELOPER siteye de önizlemeye de "Erişim yok" sayfasıyla geri çevrildi.
-- İlk koşular betikteki üç hata yüzünden durdu; hiçbiri ürün hatası değildi:
-  1. CI reposunun `main` dalı önceki adımda korunmuştu; site ayrı bir dala alındı.
-  2. Bilerek denenen ve engellenen çapraz site istekleri konsolda hata sayılıyordu; bunlar beklenen hata olarak ayrıldı.
-  3. CI sitesinden sonra uygulamaya dönülmüyordu.
-- Ayrıca önceki bir koşudan kalan başsız Chrome süreci (aynı hata ayıklama portu) bir koşuyu bozdu. Süreç kapatıldı.
+- The development stack (`localhost:8080`, sites at `*.pages.localhost:8080`) was run connected to the smoke test's own database (`tayyar_smoke`). Development data was not touched.
+- Pages steps:
+  - The first publication of the branch site enabled from the settings was ready in 6 s (O1: ≤ 1 min).
+  - The site opened with the single-use code: no code was left in the address and JS could not read the cookie.
+  - The site's JS could not read the application API (CORS) and could not make the application sign out (Origin/CSRF).
+  - A push updated the site; rollback from the list worked.
+  - The PR preview appeared above the merge box. The preview's JS could not read the main site.
+  - With the CI source, the job's `dist` output was published and the note appeared on the run page.
+  - A DEVELOPER without access to the repository was turned away from both the site and the preview with the "No access" page.
+- The first runs stopped because of three bugs in the script; none of them was a product bug:
+  1. The `main` branch of the CI repository had been protected in an earlier step; the site was moved to a separate branch.
+  2. Cross-site requests that were tried and blocked on purpose were counted as errors in the console; they were separated out as expected errors.
+  3. The script did not return to the application after the CI site.
+- Also, a leftover headless Chrome process from an earlier run (same debugging port) broke one run. The process was killed.
 
-## 2. Çıkış kriterleri
+## 2. Exit criteria
 
-| # | Kriter | Kanıt |
+| # | Criterion | Evidence |
 |---|---|---|
-| O1 | Kaynak dala push edilen site en geç 1 dakika içinde kendi adresinde görünür; dal ve CI kaynağı ikisi de çalışır | e2e `pages-build` O1 (açınca ve push'ta yayın; başka dala push bir şey yapmaz); e2e `pages-ci` O1 (kiralamada `pagesPath`, yükleme yayında); duman testi (dal: ilk yayın 6 sn; CI: `dist` çıktısı yayında) |
-| O2 | Açık PR'ın önizleme adresi PR sayfasında görünür, yeni commit'le güncellenir, PR kapanınca kaldırılır | e2e `pages-build` O2 (önizleme ucu `queued` → `ready`, kapanınca `null`); e2e `pages-ci` O2 (PR sonradan açılsa da build hazır); e2e `pages-site` O2 (kendi adresinden sunulur); web bileşen testi; duman testi (merge kutusunun üstünde, açılıyor) |
-| O3 | Repo erişimi olmayan kişi `REPOSITORY` siteyi ve hiçbir önizlemeyi açamaz; `INTERNAL` siteyi giriş yapan herkes açar, girişsiz kimse açamaz | e2e `pages-site` O6 matrisi (üye olmayan ve üye olmayan ADMIN reddedilir, şirket geneli herkese açık, girişsiz kişi uygulamaya yönlenir); duman testi (DEVELOPER siteyi ve önizlemeyi açamadı) |
-| O4 | Site JS'i uygulama oturum çerezini göremez ve uygulama API'sine oturum adına durum değiştiren istek yapamaz | e2e `pages-site` O4 (kod tek kullanımlık ve 60 sn, oturuma bağlı; site çerezi ayrı, `HttpOnly`/`Secure`/`__Host-`); duman testi **HTTPS staging**, site alan adı uygulamadan ayrı (`*.pages.staging.test` / `127.0.0.1`): JS çerez göremedi, uygulama API'sini okuyamadı (CORS), çıkış isteği oturumu kapatmadı; geliştirmede de aynı |
-| O5 | Bir sitenin JS'i başka bir gizli sitenin içeriğini okuyamaz (ayrı origin) | Her site ve önizleme ayrı ana bilgisayar adında; e2e `Host` doğrulaması (yalnızca kendi etiketi); duman testi (önizlemenin JS'i ana siteyi okuyamadı) |
-| O6 | Uygulamadan çıkış, askıya alma veya yetkinin alınması siteye erişimi bir sonraki istekte bitirir | e2e `pages-site` O6: durdurulan site hemen 404; yetkisi alınan kişi ve çıkış yapan kişi en geç 15 sn sonra (ADR-066 §4.4'teki önbellek) 403 / girişe yönlendirme |
-| O7 | Kötü niyetli build çıktısı diske yazılmaz; yayındaki sürüm bozulmaz; secret içeren çıktı reddedilir | birim: tar saldırı örnekleri (`..`, mutlak yol, symlink, hardlink, aygıt, dev boyut, PAX/GNU uzun ad), sınır aşımı; e2e `pages-build` O7 (klasör yok, secret; push kontrolü kapalıyken bile, değer gösterilmez); e2e `pages-ci` O7 (bağlantı, eksik klasör, secret; yayındaki site kalır) |
-| O8 | Geri alma eski build'i yayına alır; ayar değişiklikleri ve ADMIN durdurması audit'te, metadata'da kod/çerez yok | e2e `pages-build` O8 (geri alma ve audit; önceki değerler; ADMIN durdurma `adminOverride`); duman testi (listeden geri alma) |
-| O9 | `PAGES_DOMAIN` boşken özellik kapalı ve anlaşılır | e2e (ayar ucu `configured: false`, değişiklik `404 pages_disabled`); web bileşen testi ("yapılandırılmamış" notu); duman testi bu durumda Pages adımlarını atlar |
-| O10 | Duman testinde yayın, önizleme ve yetkisiz erişim akışları; 0 CSP ihlali | duman testi geliştirmede 37/37, HTTPS staging'de 38/38 (SSH adımı dahil); CSP ihlali 0 |
+| O1 | A site pushed to the source branch appears at its own address within 1 minute at the latest; both branch and CI source work | e2e `pages-build` O1 (publishing on enabling and on push; a push to another branch does nothing); e2e `pages-ci` O1 (`pagesPath` in the lease, the upload is published); smoke test (branch: first publication 6 s; CI: `dist` output published) |
+| O2 | The preview address of an open PR appears on the PR page, is updated with a new commit, is removed when the PR closes | e2e `pages-build` O2 (preview endpoint `queued` → `ready`, `null` on closing); e2e `pages-ci` O2 (the build is ready even if the PR is opened later); e2e `pages-site` O2 (served from its own address); web component test; smoke test (above the merge box, opens) |
+| O3 | A person without repository access cannot open a `REPOSITORY` site or any preview; an `INTERNAL` site can be opened by everyone who signed in, by nobody without signing in | e2e `pages-site` O6 matrix (a non-member and an ADMIN who is not a member are rejected, whole company is open to everyone, a person who is not signed in is redirected to the application); smoke test (the DEVELOPER could not open the site or the preview) |
+| O4 | Site JS cannot see the application session cookie and cannot make state-changing requests to the application API on behalf of the session | e2e `pages-site` O4 (code single-use and 60 s, bound to the session; site cookie separate, `HttpOnly`/`Secure`/`__Host-`); smoke test on **HTTPS staging**, site domain separate from the application (`*.pages.staging.test` / `127.0.0.1`): JS could not see the cookie, could not read the application API (CORS), the sign-out request did not close the session; the same in development |
+| O5 | One site's JS cannot read the content of another private site (separate origin) | Every site and preview on a separate host name; e2e `Host` validation (only its own label); smoke test (the preview's JS could not read the main site) |
+| O6 | Signing out of the application, suspension or removal of permission ends access to the site on the next request | e2e `pages-site` O6: a stopped site is 404 immediately; a person whose permission was removed and a person who signed out get 403 / redirect to sign-in after at most 15 s (the cache in ADR-066 §4.4) |
+| O7 | Malicious build output is not written to disk; the published version is not broken; output containing a secret is rejected | unit: tar attack samples (`..`, absolute path, symlink, hardlink, device, huge size, PAX/GNU long name), limit exceeded; e2e `pages-build` O7 (missing folder, secret; even with the push check off, the value is not shown); e2e `pages-ci` O7 (link, missing folder, secret; the published site stays) |
+| O8 | Rollback publishes the old build; settings changes and ADMIN stops are in the audit log, no code/cookie in the metadata | e2e `pages-build` O8 (rollback and audit; previous values; ADMIN stop `adminOverride`); smoke test (rollback from the list) |
+| O9 | When `PAGES_DOMAIN` is empty, the feature is off and this is clear | e2e (settings endpoint `configured: false`, change `404 pages_disabled`); web component test ("not configured" note); the smoke test skips the Pages steps in this case |
+| O10 | Publishing, preview and unauthorized access flows in the smoke test; 0 CSP violations | smoke test 37/37 in development, 38/38 on HTTPS staging (including the SSH step); 0 CSP violations |
 
-## 3. Staging denemesi (O4)
+## 3. Staging trial (O4)
 
-Geliştirmede site (`*.pages.localhost`) ile uygulama (`localhost`) tarayıcı için aynı site sayılır. Bu yüzden çerez yalıtımı ayrı alan adlı staging'de sınandı:
+In development the site (`*.pages.localhost`) and the application (`localhost`) count as the same site for the browser. That is why cookie isolation was tested on staging with a separate domain:
 
-- Staging ayarları: `PAGES_DOMAIN=pages.staging.test`, `PAGES_PORT=8443`.
-- Sertifikada `*.pages.staging.test` var.
-- Chrome bu alanı `UI_SMOKE_HOST_RULES` ile 127.0.0.1'e çözdü.
-- Uygulama `https://127.0.0.1:8443` adresindeydi.
+- Staging settings: `PAGES_DOMAIN=pages.staging.test`, `PAGES_PORT=8443`.
+- The certificate contains `*.pages.staging.test`.
+- Chrome resolved this domain to 127.0.0.1 with `UI_SMOKE_HOST_RULES`.
+- The application was at `https://127.0.0.1:8443`.
 
-Sonuç: duman testi 38/38 geçti. Site kendi çerezini aldı ve JS'i çerez okuyamadı. Uygulama API'sini okuma isteği CORS'a takıldı. Oturum adına gönderilen çıkış isteği uygulama oturumunu kapatmadı. Önizleme ana siteyi okuyamadı.
+Result: the smoke test passed 38/38. The site got its own cookie and its JS could not read the cookie. The request to read the application API was blocked by CORS. The sign-out request sent on behalf of the session did not close the application session. The preview could not read the main site.
 
-Staging yöneticisinin parolası, ürün sahibinin izniyle ürünün kendi "parolamı unuttum" e-postasıyla yenilendi (Mailpit).
+With the product owner's permission, the staging administrator's password was reset with the product's own "forgot my password" email (Mailpit).
 
-## 4. Bilinen sınırlar
+## 4. Known limitations
 
-- **ADR-025'e bilinçli istisna:** *Şirket geneli* bir sitenin yayınlanan dosyalarını giriş yapan herkes görür. Repo gizli kalır. Onay sorusu ve audit bunu söylüyor.
-- **Secret taraması bir kaza önleyicidir, güvenlik sınırı değildir.** İstemci koduna giren her değer görünür. README bunu açıkça yazıyor.
-- **Erişim kararı en çok 15 sn önbellekleniyor.** Yetkisi alınan kişi bu süre içinde siteyi görmeye devam edebilir. Durdurulan site ise hemen kapanır.
-- **Yedekler Pages dosyalarını içermiyor.** Geri yüklemeden sonra dal build'leri yeniden kuruluyor; CI kaynaklı siteler CI yeniden çalışana kadar yayında olmuyor.
-- **Kapsam dışı:** özel alan adı, sunucu tarafı kod, form işleme, internete açık yayın, site başına parola, iframe içinde önizleme, tag/release'ten yayın.
+- **A deliberate exception to ADR-025:** the published files of a *whole company* site are visible to everyone who is signed in. The repository stays private. The confirmation question and the audit log say this.
+- **Secret scanning is an accident preventer, not a security boundary.** Every value that goes into client code is visible. The README states this explicitly.
+- **The access decision is cached for at most 15 s.** A person whose permission was removed can keep seeing the site during this time. A stopped site, however, closes immediately.
+- **Backups do not include Pages files.** After a restore, branch builds are rebuilt; CI-sourced sites are not published until CI runs again.
+- **Out of scope:** custom domain, server-side code, form handling, publishing open to the internet, a password per site, preview inside an iframe, publishing from a tag/release.

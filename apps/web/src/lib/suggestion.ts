@@ -40,7 +40,7 @@ export function threadLines(thread: Pick<PullThread, "diffHunk" | "side" | "orig
   return lines.slice(-count);
 }
 
-/** "12. satır" or "12–14. satırlar" (in the current language). */
+/** "line 12" or "lines 12–14" (in the current language). */
 export function lineRangeText(start: number | null | undefined, end: number): string {
   const t = currentMessages().ui.suggestion;
   return start && start !== end ? t.lines(start, end) : t.line(end);

@@ -1,91 +1,91 @@
-# Faz 11: Issue Takibi Uygulama Planı
+# Phase 11: Issue Tracking Implementation Plan
 
-> **Durum:** Uygulanıyor · **Tarih:** 2026-12-08 · **Onay:** ürün sahibi yönü seçti (Faz 10 sonrası soru: "Issue takibi") ve ADR ile planı onayladı ("onaylıyorum issues kısmı bence çok önemli")
-> İlgili: [ADR-058](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-058) · [ADR-042](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-042) (PR kalıpları) · [ADR-048](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-048) (e-posta) · [ADR-055](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-055) (arayüz) · [SECURITY §4.2](../architecture/SECURITY_ARCHITECTURE.md)
+> **Status:** In progress · **Date:** 2026-12-08 · **Approval:** the product owner chose the direction (question after Phase 10: "Issue tracking") and approved the plan with the ADR ("approved, I think the issues part is very important")
+> Related: [ADR-058](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-058) · [ADR-042](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-042) (PR patterns) · [ADR-048](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-048) (email) · [ADR-055](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-055) (interface) · [SECURITY §4.2](../architecture/SECURITY_ARCHITECTURE.md)
 
-Faz 11, her repoya GitHub'daki gibi bir issue listesi ekler: hata ve istekler açılır, etiketlenir, birine atanır, üzerinde konuşulur ve bir PR merge edilince kendiliğinden kapanır. Pull request'lerin numara, sohbet, zaman çizelgesi, bildirim ve e-posta altyapısı yeniden kullanılır. Yeni servis veya bağımlılık yok.
+Phase 11 adds an issue list like GitHub's to every repository: bugs and requests are opened, labeled, assigned to someone, discussed, and close automatically when a PR is merged. The number, conversation, timeline, notification and email infrastructure of pull requests is reused. No new service or dependency.
 
-## 1. Kararlar
+## 1. Decisions
 
-| # | Karar | Kaynak |
+| # | Decision | Source |
 |---|---|---|
-| 1 | Kapsam: issue, yorum, etiket, atanan, kapanış nedeni, zaman çizelgesi, bildirim, filtreli liste, PR'dan kapatma. Milestone, şablon, pano, taşıma, tepki, silme yok | ADR-058 §1 |
-| 2 | Numara PR'larla ortak (`#12` tek şeyi gösterir); sayaç `next_number` | §2 |
-| 3 | `issue.create` REPORTER, `issue.triage` DEVELOPER, etiket tanımları MAINTAINER; yazar kendi issue'sunu düzenler ve kapatır | §3 |
-| 4 | Etiketler repo düzeyinde; önerilen etiket seti bir tıkla | §4 |
-| 5 | Atanan: repoyu okuyabilen etkin kullanıcı, en çok 10 | §5 |
-| 6 | `closes/fixes/resolves/kapatır #N` olan PR varsayılan dala merge edilince issue kapanır; `#N` bağlantıya dönüşür | §6 |
-| 7 | Zaman çizelgesi `issue_events`; audit yalnızca oluşturma/kapatma/düzenleme/yorum silme/etiket tanımı | §7–8 |
-| 8 | Bildirimler: atandı, yorum, kapandı, yeniden açıldı; e-posta tercihe uyar | §9 |
-| 9 | Arayüz terimi ve yerleşimi görsel maketlerle sorulur. **Seçim (2026-12-08):** terim "Issue'lar"; issue sayfası solda sohbet, sağda özellik paneli (atananlar, etiketler, bağlı PR'lar). Liste için önce üstte filtre çubuklu tek liste seçildi; ürün sahibi aynı gün **bölünmüş görünüm (gelen kutusu gibi)** seçeneğine geçti: solda dar liste, sağda seçili issue (özellikler sohbetin üstünde bir şeritte); dar ekranda liste ve issue sırayla görünür, issue ayrıca kendi sayfasında açılır | §12 |
+| 1 | Scope: issue, comment, label, assignee, close reason, timeline, notification, filtered list, closing from a PR. No milestones, templates, boards, transfer, reactions or deletion | ADR-058 §1 |
+| 2 | Numbers shared with PRs (`#12` points to one thing); counter `next_number` | §2 |
+| 3 | `issue.create` REPORTER, `issue.triage` DEVELOPER, label definitions MAINTAINER; the author edits and closes their own issue | §3 |
+| 4 | Labels at repository level; suggested label set with one click | §4 |
+| 5 | Assignee: an active user who can read the repository, at most 10 | §5 |
+| 6 | When a PR containing `closes/fixes/resolves/kapatır #N` is merged into the default branch, the issue closes; `#N` turns into a link | §6 |
+| 7 | Timeline `issue_events`; audit only for creation/closing/editing/comment deletion/label definition | §7–8 |
+| 8 | Notifications: assigned, comment, closed, reopened; email follows the preference | §9 |
+| 9 | The interface term and layout are asked with visual mockups. **Choice (2026-12-08):** the term "Issues" (Turkish UI: "Issue'lar"); the issue page has the conversation on the left and a properties panel on the right (assignees, labels, linked PRs). For the list, a single list with a filter bar on top was chosen first; the same day the product owner switched to the **split view (like an inbox)** option: a narrow list on the left, the selected issue on the right (properties in a strip above the conversation); on a narrow screen the list and the issue are shown one after the other, and the issue also opens on its own page | §12 |
 
-## 2. Veri modeli (yeni migration `phase11_issues`)
+## 2. Data model (new migration `phase11_issues`)
 
-| Tablo | Kolonlar (özet) | Kısıtlar |
+| Table | Columns (summary) | Constraints |
 |---|---|---|
-| `issues` | `id`, `repository_id`, `number`, `title`, `body`, `author_id`, `state` (`OPEN`/`CLOSED`), `close_reason` (`COMPLETED`/`NOT_PLANNED`), `closed_by_id`, `closed_at`, `comment_count`, `created_at`, `updated_at` | `(repository_id, number)` tekil; başlık 1–256, gövde ≤ 65 536; kapalıysa neden ve zaman dolu, açıksa boş |
-| `issue_comments` | `id`, `issue_id`, `author_id`, `body`, `edited_at`, `deleted_at`, `created_at` | gövde ≤ 65 536; silmede içerik boşaltılır |
-| `issue_events` | `id`, `issue_id`, `actor_id`, `type`, `payload` (jsonb: etiket adı, eski/yeni başlık, PR numarası), `created_at` | `type` sabit liste |
-| `labels` | `id`, `repository_id`, `name`, `color`, `description`, `created_at` | `(repository_id, lower(name))` tekil; renk `^#[0-9a-f]{6}$` |
-| `issue_labels` | `issue_id`, `label_id` | PK ikisi; ters index |
-| `issue_assignees` | `issue_id`, `user_id`, `created_at` | PK ikisi; ters index |
-| `pull_request_issue_links` | `pull_request_id`, `issue_id` | PK ikisi; PR açıklaması kaydedildikçe yeniden yazılır |
-| `notifications` | + `issue_id` (nullable FK, cascade) | tür listesine 4 issue türü |
+| `issues` | `id`, `repository_id`, `number`, `title`, `body`, `author_id`, `state` (`OPEN`/`CLOSED`), `close_reason` (`COMPLETED`/`NOT_PLANNED`), `closed_by_id`, `closed_at`, `comment_count`, `created_at`, `updated_at` | `(repository_id, number)` unique; title 1–256, body ≤ 65 536; if closed, reason and time are set, if open, empty |
+| `issue_comments` | `id`, `issue_id`, `author_id`, `body`, `edited_at`, `deleted_at`, `created_at` | body ≤ 65 536; content is emptied on deletion |
+| `issue_events` | `id`, `issue_id`, `actor_id`, `type`, `payload` (jsonb: label name, old/new title, PR number), `created_at` | `type` fixed list |
+| `labels` | `id`, `repository_id`, `name`, `color`, `description`, `created_at` | `(repository_id, lower(name))` unique; color `^#[0-9a-f]{6}$` |
+| `issue_labels` | `issue_id`, `label_id` | PK both; reverse index |
+| `issue_assignees` | `issue_id`, `user_id`, `created_at` | PK both; reverse index |
+| `pull_request_issue_links` | `pull_request_id`, `issue_id` | PK both; rewritten whenever the PR description is saved |
+| `notifications` | + `issue_id` (nullable FK, cascade) | 4 issue types added to the type list |
 | `repositories` | `next_pr_number` → `next_number` | – |
 
-`tayyar_app` yetkileri mevcut tablolardaki gibi (`SELECT/INSERT/UPDATE/DELETE` yalnızca gerekenler; `issue_events` yalnızca `INSERT/SELECT`). Silme politikası: repo silinince hepsi cascade; kullanıcı `Restrict` (kullanıcılar silinmez, askıya alınır).
+`tayyar_app` privileges as on the existing tables (`SELECT/INSERT/UPDATE/DELETE` only where needed; `issue_events` only `INSERT/SELECT`). Deletion policy: when a repository is deleted, everything cascades; user `Restrict` (users are not deleted, they are suspended).
 
-## 3. API (özet)
+## 3. API (summary)
 
-| Uç | İzin |
+| Endpoint | Permission |
 |---|---|
 | `GET …/issues?state=&labels=&assignee=&author=&q=&sort=&page=` | `repository.read` |
 | `POST …/issues` | `issue.create` |
-| `GET …/issues/:number` (PR ise `{ redirect: "pull" }`) | `repository.read` |
-| `PATCH …/issues/:number` (başlık, açıklama) | yazar veya `issue.triage` |
-| `POST …/issues/:number/close` `{reason}`, `…/reopen` | yazar veya `issue.triage` |
+| `GET …/issues/:number` (if it is a PR, `{ redirect: "pull" }`) | `repository.read` |
+| `PATCH …/issues/:number` (title, description) | author or `issue.triage` |
+| `POST …/issues/:number/close` `{reason}`, `…/reopen` | author or `issue.triage` |
 | `PUT …/issues/:number/labels`, `PUT …/issues/:number/assignees` | `issue.triage` |
-| `GET/POST …/issues/:number/comments`, `PATCH/DELETE …/comments/:id` | `repository.read` / `comment.create` / yazar / `repository.settings` |
-| `GET/POST/PATCH/DELETE …/labels`, `POST …/labels/suggested` | okuma `repository.read`, yazma `repository.settings` |
-| `GET /api/v1/user/issues?filter=assigned\|created` | oturum (yalnızca erişebildiği repolar) |
+| `GET/POST …/issues/:number/comments`, `PATCH/DELETE …/comments/:id` | `repository.read` / `comment.create` / author / `repository.settings` |
+| `GET/POST/PATCH/DELETE …/labels`, `POST …/labels/suggested` | read `repository.read`, write `repository.settings` |
+| `GET /api/v1/user/issues?filter=assigned\|created` | session (only repositories the user can access) |
 
-Şemalar `@tayyar/shared`'de (zod), route kapsama testleri genişletilir.
+Schemas are in `@tayyar/shared` (zod), route coverage tests are extended.
 
-## 4. İş kalemleri
+## 4. Work items
 
-| ID | İş | Test |
+| ID | Work | Test |
 |---|---|---|
-| P11-01 | ADR-058, plan, yol haritası (Faz 11), SYSTEM_ARCHITECTURE kapsam, DATABASE_DESIGN, SECURITY §4.2 | – |
-| P11-02 | Migration ve şema; sayaç yeniden adlandırma; `tayyar_app` yetkileri | e2e şema: kısıtlar, tekillik, ortak sayaç (issue ve PR aynı transaction'da sırayla numara alır), yetkiler |
-| P11-03 | İzinler (`issue.create`, `issue.triage`), matris testi | Unit: rol × izin matrisi; arşivli repoda yazma yok |
-| P11-04 | Issue çekirdeği: oluştur, listele (filtreler, sayılar, sıralama), detay, düzenle, kapat (neden)/yeniden aç, PR numarasına yönlendirme | e2e: her rol için izinler, `404` gizleme, filtre kombinasyonları, sayfalama, ortak numara |
-| P11-05 | Yorumlar ve zaman çizelgesi | e2e: yorum, düzenleme, yumuşak silme, başkasının yorumunu silme izni, olay sırası |
-| P11-06 | Etiketler (tanım CRUD, önerilen set) ve issue'ya etiket/atanan | e2e: tekillik (harf duyarsız), en çok 20/10, atananın erişimi, silinen etiketin issue'lardan kalkması |
-| P11-07 | PR'dan kapatma ve `#N` bağlantıları | Unit: anahtar kelime ayrıştırma (`closes #1, fixes #2`, kod bloğu içindekiler sayılmaz); e2e: web merge'i ve doğrudan push ile merge'de kapanma, varsayılan dal dışına merge'de kapanmama, başka repodaki `#N` yok sayılır |
-| P11-08 | Bildirimler ve e-posta | e2e: alıcılar, eylemi yapana yok, askıdaki/erişimsiz kullanıcıya yok, e-postada yorum metni yok |
-| P11-09 | Audit ve rate limit | e2e: audit kayıtları ve metadata'da gövde yok; dakikada 30 sınırı |
-| P11-10 | Arayüz: maketler → ürün sahibi seçimi; repo sekmesi, liste, yeni issue, detay, kenar paneli, etiket ayarları, panoda "Bana atananlar" | Bileşen testleri; erişilebilirlik (klavye, kontrast); CSP |
-| P11-11 | Duman testine issue akışı; demo verisine örnek issue'lar | Tarayıcı duman testi (geliştirme ve staging HTTPS), 0 CSP ihlali |
-| P11-12 | Test raporu, PROJECT_STATUS, README | – |
+| P11-01 | ADR-058, plan, roadmap (Phase 11), SYSTEM_ARCHITECTURE scope, DATABASE_DESIGN, SECURITY §4.2 | – |
+| P11-02 | Migration and schema; counter rename; `tayyar_app` privileges | e2e schema: constraints, uniqueness, shared counter (issue and PR get numbers in sequence in the same transaction), privileges |
+| P11-03 | Permissions (`issue.create`, `issue.triage`), matrix test | Unit: role × permission matrix; no writes in an archived repository |
+| P11-04 | Issue core: create, list (filters, counts, sorting), detail, edit, close (reason)/reopen, redirect to a PR number | e2e: permissions for every role, `404` hiding, filter combinations, pagination, shared number |
+| P11-05 | Comments and timeline | e2e: comment, edit, soft delete, permission to delete someone else's comment, event order |
+| P11-06 | Labels (definition CRUD, suggested set) and labels/assignees on an issue | e2e: uniqueness (case-insensitive), at most 20/10, the assignee's access, a deleted label is removed from issues |
+| P11-07 | Closing from a PR and `#N` links | Unit: keyword parsing (`closes #1, fixes #2`, those inside code blocks do not count); e2e: closing on a web merge and on a merge via direct push, no closing on a merge outside the default branch, `#N` in another repository is ignored |
+| P11-08 | Notifications and email | e2e: recipients, none to the person who performed the action, none to a suspended user/user without access, no comment text in the email |
+| P11-09 | Audit and rate limit | e2e: audit records and no body in metadata; limit of 30 per minute |
+| P11-10 | Interface: mockups → product owner's choice; repository tab, list, new issue, detail, side panel, label settings, "Assigned to me" on the dashboard | Component tests; accessibility (keyboard, contrast); CSP |
+| P11-11 | Issue flow in the smoke test; sample issues in the demo data | Browser smoke test (development and staging HTTPS), 0 CSP violations |
+| P11-12 | Test report, PROJECT_STATUS, README | – |
 
-## 5. Tamamlanma kriterleri
+## 5. Completion criteria
 
-| # | Kriter |
+| # | Criterion |
 |---|---|
-| K1 | REPORTER issue açar ve yorum yapar; DEVELOPER etiketler, atar, kapatır; MAINTAINER etiket tanımlarını yönetir; repoyu göremeyen her uçta `404`; arşivli repoda yazma `403` |
-| K2 | Issue ve PR numaraları bir repoda tekil ve ardışık; eşzamanlı oluşturmada çakışma yok |
-| K3 | Liste filtreleri (durum, etiket, atanan, yazar, metin) ve sayılar doğru; sayfa 25 |
-| K4 | `closes #N` içeren PR varsayılan dala merge edilince issue "tamamlandı" ile kapanır (web merge'i ve doğrudan push); diğer durumlarda kapanmaz |
-| K5 | Zaman çizelgesi tüm değişiklikleri doğru sırayla gösterir |
-| K6 | Bildirimler doğru alıcılara; e-posta tercihe uyar ve içerik sızdırmaz |
-| K7 | Audit kayıtları yazılır, gövde içermez; audit zinciri sağlam |
-| K8 | Arayüz ürün sahibinin seçtiği maketle uyumlu; bileşen testleri; duman testinde 0 CSP ihlali |
-| K9 | Faz 1–10 testleri geçer; CI yeşil; staging'de yığın yeni migration'la açılır, yedek/geri yükleme issue'ları taşır |
+| K1 | REPORTER opens issues and comments; DEVELOPER labels, assigns, closes; MAINTAINER manages label definitions; `404` on every endpoint for anyone who cannot see the repository; writes in an archived repository `403` |
+| K2 | Issue and PR numbers are unique and sequential within a repository; no collision on concurrent creation |
+| K3 | List filters (state, label, assignee, author, text) and counts are correct; page size 25 |
+| K4 | When a PR containing `closes #N` is merged into the default branch, the issue is closed as "completed" (web merge and direct push); it does not close in other cases |
+| K5 | The timeline shows all changes in the correct order |
+| K6 | Notifications go to the right recipients; email follows the preference and does not leak content |
+| K7 | Audit records are written and contain no body; audit chain intact |
+| K8 | The interface matches the mockup the product owner chose; component tests; 0 CSP violations in the smoke test |
+| K9 | Phase 1–10 tests pass; CI green; on staging the stack starts with the new migration, backup/restore carries the issues |
 
-## 6. Riskler
+## 6. Risks
 
-| Risk | Önlem |
+| Risk | Mitigation |
 |---|---|
-| Sayaç yeniden adlandırması PR oluşturmayı bozar | Migration ve PR servisi aynı commit'te; mevcut PR e2e'leri ve ortak sayaç testi |
-| Liste sorguları büyük repolarda yavaşlar | Index'ler (§2), sayfa 25, `ILIKE` için en az 2 karakter; gerekirse ileride `pg_trgm` (ADR ile) |
-| `closes #N` yanlış kapatma | Yalnızca aynı repo, yalnızca varsayılan dal, yalnızca merge; kod bloklarındaki metin sayılmaz; kapanış zaman çizelgesinde PR'ı gösterir ve yeniden açılabilir |
+| The counter rename breaks PR creation | Migration and PR service in the same commit; existing PR e2e tests and the shared counter test |
+| List queries become slow in large repositories | Indexes (§2), page size 25, at least 2 characters for `ILIKE`; `pg_trgm` later if needed (with an ADR) |
+| Wrong closing via `closes #N` | Same repository only, default branch only, merge only; text in code blocks does not count; the closing shows the PR in the timeline and can be reopened |

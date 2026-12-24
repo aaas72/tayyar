@@ -36,6 +36,39 @@ const SWEEP_INTERVAL_MS = 30_000;
 /** A job nobody leased for this long ends with an error. */
 const QUEUE_LIMIT_MS = 24 * 60 * 60_000;
 /** Appended to a log cut at 4 MB, in the language of whoever triggered the run (ADR-084). */
+/** Commit status and job error texts, in the language of whoever triggered the run (ADR-084/085). */
+export const JOB_TEXTS = {
+  tr: {
+    running: 'Çalışıyor',
+    success: (took: string) => `Başarılı · ${took}`,
+    stepFailed: (step: string) => `"${step}" adımı başarısız`,
+    failed: 'Başarısız',
+    cancelled: 'İptal edildi',
+    error: 'Hata',
+    secrets: "CI secret'ları çözülemedi (şifreleme anahtarı). Yönetici: mfa-rekey ve anahtar ayarları.",
+    timeout: 'Süre aşıldı; iş durduruldu.',
+    runnerLost: 'Çalıştırıcıya ulaşılamadı; iş yarıda kaldı.',
+    repoGone: 'Repo arşivlendi veya silindi.',
+    noRunner: 'Bir gün içinde çalıştırıcı bulunamadı.',
+  },
+  en: {
+    running: 'Running',
+    success: (took: string) => `Successful · ${took}`,
+    stepFailed: (step: string) => `Step "${step}" failed`,
+    failed: 'Failed',
+    cancelled: 'Cancelled',
+    error: 'Error',
+    secrets: 'The CI secrets could not be decrypted (encryption key). Administrator: mfa-rekey and the key settings.',
+    timeout: 'Time limit reached; the job was stopped.',
+    runnerLost: 'The runner stopped answering; the job did not finish.',
+    repoGone: 'The repository was archived or deleted.',
+    noRunner: 'No runner took the job within a day.',
+  },
+} satisfies Record<Locale, Record<string, string | ((v: string) => string)>>;
+type JobTexts = (typeof JOB_TEXTS)['tr'];
+/** A job error: the runner's own text, or one of ours worded in the run's language. */
+type JobError = string | ((t: JobTexts) => string) | null;
+
 export const TRUNCATED_NOTES: Record<Locale, string> = {
   tr: '\n[Tayyar] Log 4 MB sınırına ulaştı; devamı kaydedilmedi.\n',
   en: '\n[Tayyar] The log reached its 4 MB limit; the rest was not stored.\n',
@@ -113,13 +146,13 @@ export class CiRunnerService implements OnApplicationBootstrap, OnModuleDestroy 
       const { run } = job;
       const fullName = `${run.repository.namespace.path}/${run.repository.slug}`;
       if (run.state === 'QUEUED') await tx.ciRun.update({ where: { id: run.id }, data: { state: 'RUNNING', startedAt: now } });
-      await this.status(tx, run, job, 'PENDING', 'Çalışıyor', fullName, now);
+      await this.status(tx, run, job, 'PENDING', JOB_TEXTS[this.localeOf(run.triggeredBy?.locale ?? null)].running, fullName, now);
 
       let secrets: Record<string, string>;
       try {
         secrets = await this.secrets(tx, run.repositoryId);
       } catch {
-        await this.end(tx, job.id, 'ERROR', 'CI secret\'ları çözülemedi (şifreleme anahtarı). Yönetici: mfa-rekey ve anahtar ayarları.', now);
+        await this.end(tx, job.id, 'ERROR', (t) => t.secrets, now);
         return null;
       }
       this.masks.set(job.id, maskTerms(Object.values(secrets)));
@@ -260,7 +293,7 @@ export class CiRunnerService implements OnApplicationBootstrap, OnModuleDestroy 
           AND (j.leased_until < ${now} OR j.started_at + make_interval(mins => j.timeout_minutes) + ${TIMEOUT_GRACE_MS / 1000} * interval '1 second' < ${now})
         FOR UPDATE SKIP LOCKED`;
       for (const j of lost) {
-        await this.end(tx, j.id, 'ERROR', j.overdue ? 'Süre aşıldı; iş durduruldu.' : 'Çalıştırıcıya ulaşılamadı; iş yarıda kaldı.', now);
+        await this.end(tx, j.id, 'ERROR', (t) => (j.overdue ? t.timeout : t.runnerLost), now);
         ended++;
       }
       const orphans = await tx.$queryRaw<{ id: string }[]>`
@@ -270,7 +303,7 @@ export class CiRunnerService implements OnApplicationBootstrap, OnModuleDestroy 
         WHERE j.state = 'QUEUED' AND (p.deleted_at IS NOT NULL OR p.is_archived)
         FOR UPDATE OF j SKIP LOCKED`;
       for (const j of orphans) {
-        await this.end(tx, j.id, 'CANCELLED', 'Repo arşivlendi veya silindi.', now);
+        await this.end(tx, j.id, 'CANCELLED', (t) => t.repoGone, now);
         ended++;
       }
       // No runner took it for a day (none installed or all down): say so instead of waiting forever.
@@ -278,7 +311,7 @@ export class CiRunnerService implements OnApplicationBootstrap, OnModuleDestroy 
         SELECT id FROM ci_jobs WHERE state = 'QUEUED' AND created_at < ${new Date(now.getTime() - QUEUE_LIMIT_MS)}
         ORDER BY created_at LIMIT 500 FOR UPDATE SKIP LOCKED`;
       for (const j of stale) {
-        await this.end(tx, j.id, 'ERROR', 'Bir gün içinde çalıştırıcı bulunamadı.', now);
+        await this.end(tx, j.id, 'ERROR', (t) => t.noRunner, now);
         ended++;
       }
       return ended;
@@ -290,10 +323,14 @@ export class CiRunnerService implements OnApplicationBootstrap, OnModuleDestroy 
    * outcome, the rest are skipped), lease cleared, the job's status, and
    * the run when it was the last job.
    */
-  async end(tx: Db, jobId: string, state: Exclude<CiState, 'QUEUED' | 'RUNNING' | 'SKIPPED'>, error: string | null, now: Date): Promise<void> {
+  async end(tx: Db, jobId: string, state: Exclude<CiState, 'QUEUED' | 'RUNNING' | 'SKIPPED'>, error: JobError, now: Date): Promise<void> {
+    const { run: starter } = await tx.ciJob.findUniqueOrThrow({ where: { id: jobId }, select: { run: { select: { triggeredBy: { select: { locale: true } } } } } });
+    const locale = this.localeOf(starter.triggeredBy?.locale ?? null);
+    const t = JOB_TEXTS[locale];
+    const text = typeof error === 'function' ? error(t) : error;
     const job = await tx.ciJob.update({
       where: { id: jobId },
-      data: { state, error: error?.slice(0, 500) ?? null, finishedAt: now, leaseTokenHash: null, leasedUntil: null },
+      data: { state, error: text?.slice(0, 500) ?? null, finishedAt: now, leaseTokenHash: null, leasedUntil: null },
       include: { run: { include: { repository: { include: { namespace: { select: { path: true } } } } } } },
     });
     this.masks.delete(jobId);
@@ -303,12 +340,12 @@ export class CiRunnerService implements OnApplicationBootstrap, OnModuleDestroy 
     const fullName = `${job.run.repository.namespace.path}/${job.run.repository.slug}`;
     const [statusState, description] =
       state === 'SUCCESS'
-        ? (['SUCCESS', `Başarılı · ${duration(job.startedAt, now)}`] as const)
+        ? (['SUCCESS', t.success(duration(job.startedAt, now, locale))] as const)
         : state === 'FAILURE'
-          ? (['FAILURE', failed ? `"${failed.name}" adımı başarısız` : 'Başarısız'] as const)
+          ? (['FAILURE', failed ? t.stepFailed(failed.name) : t.failed] as const)
           : state === 'CANCELLED'
-            ? (['ERROR', 'İptal edildi'] as const)
-            : (['ERROR', error ?? 'Hata'] as const);
+            ? (['ERROR', t.cancelled] as const)
+            : (['ERROR', text ?? t.error] as const);
     await this.status(tx, job.run, job, statusState, description, fullName, now);
     const final = await settleRun(tx, job.runId, now);
     if (final) await this.notifier.runFinished(tx, job.runId, final);

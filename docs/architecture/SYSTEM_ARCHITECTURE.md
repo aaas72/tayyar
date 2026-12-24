@@ -1,72 +1,72 @@
-# Sistem Mimarisi
+# System Architecture
 
-> **Durum:** Taslak v2 (mimari denetim sonrası, [ARCHITECTURE_REVIEW](ARCHITECTURE_REVIEW.md)) · **Tarih:** 2026-12-03 · **Sahip:** Technical Lead
-> İlgili: [DATABASE_DESIGN](DATABASE_DESIGN.md) · [SECURITY_ARCHITECTURE](SECURITY_ARCHITECTURE.md) · [GIT_ENGINE_DESIGN](GIT_ENGINE_DESIGN.md) · [ADR](../decisions/ARCHITECTURE_DECISION_RECORDS.md)
+> **Status:** Draft v2 (after the architecture review, [ARCHITECTURE_REVIEW](ARCHITECTURE_REVIEW.md)) · **Date:** 2026-12-03 · **Owner:** Technical Lead
+> Related: [DATABASE_DESIGN](DATABASE_DESIGN.md) · [SECURITY_ARCHITECTURE](SECURITY_ARCHITECTURE.md) · [GIT_ENGINE_DESIGN](GIT_ENGINE_DESIGN.md) · [ADR](../decisions/ARCHITECTURE_DECISION_RECORDS.md)
 
-Bu doküman Tayyar'ın (şirket içi Git platformu) üst seviye mimarisini tanımlar. Yeni bir geliştirmeye başlamadan önce okunmalıdır. Bu dokümana aykırı bir değişiklik ADR ile kayda geçirilmeden yapılmaz.
+This document defines the high-level architecture of Tayyar (an internal company Git platform). It MUST be read before starting any new development. No change that contradicts this document is made without first recording it in an ADR.
 
 ---
 
-## 1. Amaç ve kapsam
+## 1. Purpose and scope
 
-- Tek bir şirkete hizmet veren, tamamen şirket kontrolünde çalışan, GitHub benzeri bir Git platformu.
-- Git motoru **yazılmaz**. Repository'ler sunucuda **bare repository** olarak tutulur ve tüm Git işlemleri **native Git CLI** ile yapılır ([ADR-003](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-003)).
-- **Multi-tenant değildir.** Tek organizasyon, tek veritabanı, tek Git storage.
-- Erişim: şirket ağı/VPN ve güvenli internet erişimi (HTTPS + SSH).
+- A GitHub-like Git platform that serves a single company and runs fully under the company's control.
+- We do **not** write a Git engine. Repositories are kept on the server as **bare repositories**, and all Git operations are done with the **native Git CLI** ([ADR-003](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-003)).
+- **It is not multi-tenant.** One organization, one database, one Git storage.
+- Access: company network/VPN and secure internet access (HTTPS + SSH).
 
-### Kapsam dışı (şimdilik)
-Git LFS, wiki, fork akışı, harici IdP (LDAP/SSO) ve çoklu sunucu (HA) kurulumu. Bunlardan herhangi biri gerektiğinde ayrı bir ADR ile eklenir. (Issue tracker Faz 11'de kapsama alındı: [ADR-058](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-058). Dahili CI Faz 12'de kapsama alındı: [ADR-060](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-060); webhook'lar ertelendi: [ADR-059](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-059).)
+### Out of scope (for now)
+Git LFS, wiki, fork workflow, external IdP (LDAP/SSO) and multi-server (HA) setup. If any of these is needed, it is added with a separate ADR. (The issue tracker was brought into scope in Phase 11: [ADR-058](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-058). Built-in CI was brought into scope in Phase 12: [ADR-060](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-060); webhooks were postponed: [ADR-059](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-059).)
 
-## 2. Mimari ilkeler
+## 2. Architecture principles
 
-1. **Modular Monolith.** Tek bir NestJS süreci, sınırları net modüller. Mikroservis yok ([ADR-002](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-002)).
-2. **Yetki her zaman backend'de doğrulanır.** Frontend yalnızca gösterir, karar vermez.
-3. **Varsayılan kapalı (deny by default).** Repository'ler private'tır; açık bir izin yoksa erişim yoktur.
-4. **Git'e asla shell üzerinden gidilmez.** Yalnızca `spawn(binary, args[])`, izinli alt komutlar ve doğrulanmış girdiler kullanılır ([GIT_ENGINE_DESIGN §4](GIT_ENGINE_DESIGN.md#4-gitrunner-güvenli-komut-çalıştırma)).
-5. **Her modül kendi verisinin sahibidir.** Başka bir modülün tablosuna doğrudan Prisma sorgusu atılmaz; o modülün public servisi kullanılır.
-6. **Gözlemlenebilirlik ve denetim.** Güvenlik açısından anlamlı her eylem Audit Log'a yazılır.
-7. **Basitlik.** Redis, kuyruk ve ek servisler ancak ölçülmüş bir ihtiyaç olduğunda eklenir ([ADR-019](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-019)).
+1. **Modular Monolith.** A single NestJS process, modules with clear boundaries. No microservices ([ADR-002](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-002)).
+2. **Authorization is always checked in the backend.** The frontend only displays; it does not decide.
+3. **Deny by default.** Repositories are private; without an explicit permission there is no access.
+4. **Git is never run through a shell.** Only `spawn(binary, args[])`, allowed subcommands and validated inputs are used ([GIT_ENGINE_DESIGN §4](GIT_ENGINE_DESIGN.md#4-gitrunner-safe-command-execution)).
+5. **Each module owns its own data.** No direct Prisma query is made against another module's table; that module's public service is used.
+6. **Observability and auditing.** Every security-relevant action is written to the Audit Log.
+7. **Simplicity.** Redis, queues and extra services are added only when there is a measured need ([ADR-019](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-019)).
 
-## 3. Bağlam diyagramı (C4 – Seviye 1)
+## 3. Context diagram (C4 – Level 1)
 
 ```mermaid
 flowchart LR
-    dev["Geliştirici<br/>(tarayıcı + git istemcisi)"]
-    admin["Platform Yöneticisi"]
-    sys["Tayyar Platformu"]
-    smtp["Şirket SMTP sunucusu<br/>(bildirimler, opsiyonel)"]
-    backup["Bağımsız yedek deposu<br/>(şifreli, off-site)"]
+    dev["Developer<br/>(browser + git client)"]
+    admin["Platform Administrator"]
+    sys["Tayyar Platform"]
+    smtp["Company SMTP server<br/>(notifications, optional)"]
+    backup["Independent backup storage<br/>(encrypted, off-site)"]
 
     dev -- "HTTPS (web, API, git smart HTTP)" --> sys
     dev -- "SSH (git)" --> sys
-    admin -- "HTTPS (admin paneli)" --> sys
+    admin -- "HTTPS (admin panel)" --> sys
     sys -- "SMTP/TLS" --> smtp
-    sys -- "şifreli yedek" --> backup
+    sys -- "encrypted backup" --> backup
 ```
 
-## 4. Container diyagramı (C4 – Seviye 2)
+## 4. Container diagram (C4 – Level 2)
 
 ```mermaid
 flowchart TB
-    user(["Kullanıcı"])
+    user(["User"])
 
-    subgraph edge["Docker network: edge (port yayını yapanlar)"]
-        nginx["Nginx<br/>TLS sonlandırma, yönlendirme,<br/>istek boyutu ve rate limit"]
-        sshgw["git-ssh<br/>OpenSSH + forced command<br/>(Faz 5)"]
+    subgraph edge["Docker network: edge (containers that publish ports)"]
+        nginx["Nginx<br/>TLS termination, routing,<br/>request size and rate limit"]
+        sshgw["git-ssh<br/>OpenSSH + forced command<br/>(Phase 5)"]
     end
 
     subgraph app["Docker network: app (internal)"]
         web["web<br/>Next.js (SSR + UI)"]
-        api["api<br/>NestJS modular monolith<br/>:3001 public API<br/>:3101 iç API"]
+        api["api<br/>NestJS modular monolith<br/>:3001 public API<br/>:3101 internal API"]
     end
 
     subgraph gitnet["Docker network: gitint (internal)"]
-        gitint["yalnızca api:3101 ve git-ssh"]
+        gitint["only api:3101 and git-ssh"]
     end
 
     subgraph data["Docker network: data (internal)"]
         pg[("PostgreSQL")]
-        redis[("Redis<br/>(gerektiğinde)")]
+        redis[("Redis<br/>(when needed)")]
     end
 
     gitvol[("git-data volume<br/>bare repositories")]
@@ -74,65 +74,65 @@ flowchart TB
     user -- "443 HTTPS" --> nginx
     user -- "SSH (host 2222)" --> sshgw
     nginx -- "/ (UI)" --> web
-    nginx -- "/api/* ve Smart HTTP (/git/*'e eşlenir) → :3001" --> api
-    web -- "sunucu tarafı fetch → :3001<br/>(cookie ve X-Forwarded-For)" --> api
-    sshgw -- "iç API :3101: key sorgusu, yetki" --> gitint
+    nginx -- "/api/* and Smart HTTP (mapped to /git/*) → :3001" --> api
+    web -- "server-side fetch → :3001<br/>(cookie and X-Forwarded-For)" --> api
+    sshgw -- "internal API :3101: key lookup, authorization" --> gitint
     gitint --> api
     sshgw -- "git-upload-pack / git-receive-pack" --> gitvol
-    api -- "Prisma (tayyar_app rolü)" --> pg
-    api -. "opsiyonel" .-> redis
+    api -- "Prisma (tayyar_app role)" --> pg
+    api -. "optional" .-> redis
     api -- "native git CLI" --> gitvol
 ```
 
-| Container | Teknoloji | Sorumluluk | Dışarı açık mı? |
+| Container | Technology | Responsibility | Exposed? |
 |---|---|---|---|
-| `nginx` | Nginx | TLS, HTTP→HTTPS, path yönlendirme, `client_max_body_size`, temel rate limit, güvenlik header'ları | **Evet** (443, 80→443) |
-| `git-ssh` | OpenSSH + küçük wrapper (`apps/git-ssh`), `api` ile **aynı base image ve Git sürümü** | SSH Git erişimi; shell yok, yalnızca forced command | **Evet** (port Q7: 22 veya 2222) |
-| `web` | Next.js | Arayüz, SSR. İş kuralı içermez | Hayır (yalnızca Nginx üzerinden) |
-| `api` | NestJS | Tüm iş kuralları, yetki, Git işlemleri, Smart HTTP. **İki listener:** `:3001` public API (Nginx ve web'den), `:3101` iç API (yalnızca `gitint` ağı ve container içi hook'lar) | Hayır |
-| `postgres` | PostgreSQL 18 (data checksums açık) | Kalıcı ilişkisel veri | Hayır. Geliştirmede yalnızca dev override ile `127.0.0.1:5440`. |
-| `redis` | Redis | Dağıtık rate limit, cache, kuyruk (**gerektiğinde**) | Hayır |
-| `runner` (Faz 12) | Node (`apps/runner`), Docker Engine API | CI işlerini kullan-at konteynerlerde çalıştırır. İş mantığı yok: işi iç API'den (`:3101`, `gitint` ağı) token ile kiralar, kaynak kodu `git archive` olarak alır, log ve sonucu geri yollar. **Docker soketi yalnızca bu container'dadır**; `api`'de Docker yoktur ([ADR-060](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-060) §4–6) | Hayır |
-| CI iş konteynerleri | Kullanıcının seçtiği izinli imaj | `.tayyar/ci.yml` adımları; root olmayan kullanıcı, yetkisiz, kaynak sınırlı; yalnızca `ci-jobs` ağı (internet var, platform ağları ve özel ağlar güvenlik duvarıyla kapalı) | Hayır |
-| `git-data` | Docker volume / host dizini (üretimde snapshot destekli FS) | Bare repository'ler | Yalnızca `api` ve `git-ssh` mount eder (aynı UID) |
+| `nginx` | Nginx | TLS, HTTP→HTTPS, path routing, `client_max_body_size`, basic rate limit, security headers | **Yes** (443, 80→443) |
+| `git-ssh` | OpenSSH + a small wrapper (`apps/git-ssh`), **the same base image and Git version** as `api` | SSH Git access; no shell, forced command only | **Yes** (port Q7: 22 or 2222) |
+| `web` | Next.js | UI, SSR. Contains no business rules | No (only through Nginx) |
+| `api` | NestJS | All business rules, authorization, Git operations, Smart HTTP. **Two listeners:** `:3001` public API (from Nginx and web), `:3101` internal API (only the `gitint` network and in-container hooks) | No |
+| `postgres` | PostgreSQL 18 (data checksums on) | Persistent relational data | No. In development, only `127.0.0.1:5440` through the dev override. |
+| `redis` | Redis | Distributed rate limit, cache, queue (**when needed**) | No |
+| `runner` (Phase 12) | Node (`apps/runner`), Docker Engine API | Runs CI jobs in throwaway containers. No business logic: it leases a job from the internal API (`:3101`, `gitint` network) with a token, gets the source code as `git archive`, and sends logs and the result back. **The Docker socket exists only in this container**; there is no Docker in `api` ([ADR-060](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-060) §4–6) | No |
+| CI job containers | An allowed image chosen by the user | `.tayyar/ci.yml` steps; non-root user, unprivileged, resource-limited; only the `ci-jobs` network (internet available, platform networks and private networks closed by the firewall) | No |
+| `git-data` | Docker volume / host directory (a snapshot-capable FS in production) | Bare repositories | Mounted only by `api` and `git-ssh` (same UID) |
 
-**Ağ izolasyonu:**
-- `app`, `gitint` ve `data` ağları `internal: true`'dur, dışarıya çıkışları yoktur.
-- `postgres`'e yalnızca `api` erişebilir. `web` veritabanına ve iç API'ye erişemez.
-- İç API (`:3101`), public API'den **port ve ağ seviyesinde** ayrıdır. Yalnızca Nginx'te path engellemeye güvenilmez ([ADR-027](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-027)).
-- **Port yayını:** Docker, yalnızca `internal` ağlara bağlı bir container'ın portunu **host'a yayınlamaz** (2026-12-03'te test edildi). Bu yüzden:
-  - Ana `docker-compose.yml` üretime benzer, izole yapıyı tanımlar.
-  - Geliştirmeye özel `docker-compose.dev.yml` override'ı, Postgres'i ayrıca internal olmayan `devhost` ağına bağlar ve `127.0.0.1:5440` portunu yayınlar ([ADR-029](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-029)).
-- Ayrıntılar: [SECURITY_ARCHITECTURE §9](SECURITY_ARCHITECTURE.md#9-altyapı-ve-ağ-izolasyonu).
+**Network isolation:**
+- The `app`, `gitint` and `data` networks are `internal: true` and have no egress.
+- Only `api` can access `postgres`. `web` cannot access the database or the internal API.
+- The internal API (`:3101`) is separated from the public API **at the port and network level**. Path blocking in Nginx alone is not relied on ([ADR-027](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-027)).
+- **Port publishing:** Docker **does not publish to the host** the port of a container attached only to `internal` networks (tested on 2026-12-03). Therefore:
+  - The main `docker-compose.yml` defines the production-like, isolated structure.
+  - The development-only `docker-compose.dev.yml` override additionally attaches Postgres to the non-internal `devhost` network and publishes the port `127.0.0.1:5440` ([ADR-029](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-029)).
+- Details: [SECURITY_ARCHITECTURE §9](SECURITY_ARCHITECTURE.md#9-infrastructure-and-network-isolation).
 
-## 5. Backend modül mimarisi
+## 5. Backend module architecture
 
-### 5.1 Modül haritası ve bağımlılık yönü
+### 5.1 Module map and dependency direction
 
-Bağımlılıklar **yalnızca aşağı doğru** akar. Döngüsel bağımlılık yasaktır (`forwardRef` kullanılmaz). Yatay iletişim gerekiyorsa domain event kullanılır (§5.3).
+Dependencies flow **only downward**. Circular dependencies are forbidden (`forwardRef` is not used). If horizontal communication is needed, a domain event is used (§5.3).
 
 ```mermaid
 flowchart TB
-    subgraph L4["Katman 4: Etkileşim"]
+    subgraph L4["Layer 4: Interaction"]
         PR["PullRequestModule"]
         CR["CodeReviewModule"]
         REL["ReleaseModule"]
         ISS["IssueModule"]
-        CI["CiModule<br/>(çalıştırmalar, runner iç API, secret'lar)"]
+        CI["CiModule<br/>(runs, runner internal API, secrets)"]
     end
-    subgraph L3["Katman 3: Repository domain"]
+    subgraph L3["Layer 3: Repository domain"]
         REPO["RepositoryModule"]
         BR["BranchModule"]
         CM["CommitModule"]
     end
-    subgraph L2["Katman 2: Organizasyon ve erişim"]
+    subgraph L2["Layer 2: Organization and access"]
         PRJ["ProjectModule"]
         RBAC["RbacModule"]
         AUTH["AuthModule"]
         USR["UserModule"]
         NS["NamespaceModule"]
     end
-    subgraph L1["Katman 1: Altyapı / çekirdek"]
+    subgraph L1["Layer 1: Infrastructure / core"]
         GIT["GitModule<br/>(native git CLI)"]
         AUD["AuditLogModule"]
         NTF["NotificationModule"]
@@ -145,16 +145,16 @@ flowchart TB
     CR --> CM
     REL --> BR
     REL --> CM
-    ISS --> IL["IssueLinks<br/>(PR merge → issue kapanışı)"]
+    ISS --> IL["IssueLinks<br/>(PR merge → issue closing)"]
     PR --> IL
     GT --> IL
-    PR --> CT["CiTrigger<br/>(push/PR → çalıştırma)"]
+    PR --> CT["CiTrigger<br/>(push/PR → run)"]
     GT --> CT
     CI --> CT
     CT --> GIT
     BR --> REPO
     CM --> REPO
-    GT["GitTransportModule<br/>(Smart HTTP, iç API, hook'lar)"] --> REPO
+    GT["GitTransportModule<br/>(Smart HTTP, internal API, hooks)"] --> REPO
     GT --> BR
     GT --> GIT
     BR --> GIT
@@ -179,75 +179,75 @@ flowchart TB
     NTF --> CORE
 ```
 
-> Audit için `AuditService.record()` iş transaction'ı içinde çağrılır. Bildirimler de Faz 6'dan itibaren event ile değil, iş transaction'ı içinde `NotificationWriter` ile yazılır ([ADR-042](../decisions/ARCHITECTURE_DECISION_RECORDS.md) §11; event altyapısı ADR-018 Proposed kalır). `NotificationWriter` başka modüle bağımlı olmayan ayrı bir modüldedir; böylece `RefUpdates`, merge ve PR servisleri döngüsüz kullanır.
+> For auditing, `AuditService.record()` is called inside the business transaction. From Phase 6 on, notifications are also written not through events but inside the business transaction with `NotificationWriter` ([ADR-042](../decisions/ARCHITECTURE_DECISION_RECORDS.md) §11; the event infrastructure ADR-018 stays Proposed). `NotificationWriter` is in a separate module that depends on no other module; this way the `RefUpdates`, merge and PR services use it without cycles.
 
-### 5.2 Modül sorumlulukları
+### 5.2 Module responsibilities
 
-| Modül | Sorumluluk | Sahip olduğu tablolar | Bağımlı olduğu modüller | Dışa sunduğu (public API) | Faz |
+| Module | Responsibility | Tables it owns | Modules it depends on | What it exposes (public API) | Phase |
 |---|---|---|---|---|---|
-| **Core** (`config`, `prisma`, `health`, `events`, `scheduler`) | Ortam değişkeni doğrulama, Prisma bağlantısı, liveness/readiness, domain event altyapısı, zamanlanmış işler (tek çalıştırıcı garantili, [ADR-030](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-030)) | – | – | `PrismaService`, `ConfigService`, `EventBus`, `JobScheduler` | 1 (config, prisma, health), 2 (scheduler) |
-| **AuthModule** | Login/logout, session, MFA/TOTP, parola değiştirme, parola sıfırlama (Faz 2'de yönetici başlatır, e-posta ile self-servis SMTP gelince: [ADR-031](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-031)), PAT ve SSH key ile kimlik doğrulama, CSRF, güvenilir proxy / istemci IP çözümleme | `sessions`, `mfa_factors`, `recovery_codes`, `personal_access_tokens`, `password_reset_tokens` | User, Audit | `AuthGuard`, `CurrentUser` decorator, `TokenAuthService` (Git HTTP için) | 2 |
-| **UserModule** | Kullanıcı yaşam döngüsü, profil, durum (aktif/askıda), sistem rolü (`ADMIN`/`AUDITOR`/`PROJECT_MANAGER`/`USER`), SSH key yönetimi. Kullanıcı oluşturulurken kişisel namespace'i de oluşturur. | `users`, `ssh_keys` | Namespace, Audit | `UserService`, `SshKeyService` | 2 (SSH key: 5) |
-| **NamespaceModule** | URL'deki ilk bölümün (kullanıcı adı / proje slug) tekilliği, rezerve adlar, namespace çözümleme | `namespaces` | Core | `NamespaceService` | 2 |
-| **RbacModule** | Rol ve izin modeli, üyelik tablolarının **tek sahibi**, yönetici görünürlüğü, `can(user, action, resourceContext)` kararı. Repository tablosunu okumaz: kaynak bilgisi çağıran tarafından `ResourceContext` olarak verilir (§5.3/5). | `project_members`, `repository_members` | User, Namespace | `PermissionGuard`, `@RequirePermission()`, `AccessPolicy`, `MembershipService` | 3 |
-| **ProjectModule** | Ekip projeleri (namespace türü), proje ayarları. Üye ekleme/çıkarma Rbac'ın `MembershipService`'i üzerinden yapılır. | `projects` | Namespace, Rbac, Audit | `ProjectService` | 3 (oluşturma, listeleme, üyeler), 4 (ayarlar, silme) |
-| **RepositoryModule** | Repository metadata, kişisel ve proje reposu oluşturma, silme/arşivleme, sahiplik devri, collaborator yönetimi, varsayılan branch, dosya tarayıcısı ve README. Tüm repolar private'tır. | `repositories` | Namespace, Project, Rbac, Git, Audit | `RepositoryService`, `RepositoryResolver` | 3 (metadata okuma, resolver, collaborator'lar; [ADR-038](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-038)), 4 (oluşturma, tarayıcı, devir, arşiv, silme) |
-| **GitModule** | Native Git CLI'nin tek giriş noktası: güvenli çalıştırma, storage yolu, okuma/yazma primitifleri. **Saf altyapıdır**, yetki bilmez. | – (dosya sistemi) | Core | `GitRunner`, `GitReader`, `GitWriter`, `RepoStorage` | 4 (okuma), 5 (yazma) |
-| **GitTransportModule** | Smart HTTP endpoint'leri (`:3001`, `/git/*`), iç API (`:3101`): SSH key sorgusu, SSH yetkilendirme, pre/post-receive hook uçları | – | Git, Repository, Rbac, Branch, Auth, Audit | – (yalnızca controller'lar) | 5 |
-| **BranchModule** | Branch listeleme/oluşturma/silme, protected branch kuralları, push politikası değerlendirme | `protected_branches` | Repository, Git, Rbac | `BranchService`, `BranchProtectionService` | 5, 7 |
-| **CommitModule** | Commit geçmişi, commit detayı, diff, karşılaştırma | – | Repository, Git | `CommitService`, `DiffService` | 5 |
-| **PullRequestModule** | PR yaşam döngüsü, numaralandırma, reviewer atama, merge (merge/squash) | `pull_requests`, `pull_request_reviewers`, `pr_comments` | Branch, Commit, CodeReview, Rbac | `PullRequestService` | 6 |
-| **CodeReviewModule** | Review'lar (approve / request changes), satır bazlı yorumlar, merge uygunluk kontrolü | `reviews`, `review_comments` | Commit, Rbac | `ReviewService`, `MergeabilityService` | 7 |
-| **ReleaseModule** | Tag, SemVer doğrulama, release ve release notes | `releases` | Branch, Commit, Git, Rbac | `ReleaseService` | 8 |
-| **IssueModule** | Issue yaşam döngüsü (numara PR'larla ortak), yorumlar, etiketler, atananlar, zaman çizelgesi, liste ve filtreler | `issues`, `issue_comments`, `issue_events`, `labels`, `issue_labels`, `issue_assignees` | Repository, Rbac, IssueLinks, Audit, Notification | `IssueService` | 11 |
-| **IssueLinks** (alt katman) | PR açıklamasındaki `closes #N` bağları ve PR varsayılan dala merge edilince bağlı issue'ları kapatma. Web merge'i (PullRequest) ve push ile algılanan merge (RefUpdates) aynı yolu çağırır | `pull_request_issue_links` | Audit, Notification | `IssueLinkService` | 11 |
-| **Mentions** (alt katman) | Issue/PR gövdesi, yorum, review ve satır yorumlarındaki `@kullanıcı` adlarını kaydeder ve okuyabilenlere bildirir (yeni adlar, en fazla 50); yanıtlardaki `mentions` alanını var olan kullanıcılara indirger (`MentionsInterceptor`); `@` önerileri (`GET /v1/repos/:ns/:repo/mentionable`). Issue ve PullRequest modülleri çağırır ([ADR-070](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-070)) | `mentions` | IssueLinks (erişim), Notification, Rbac, Repository (çözümleyici) | `MentionService`, `MentionsInterceptor` | 19 |
-| **Suggestions** (alt katman) | PR satır yorumlarındaki kod önerilerini kaynak dala tek commit olarak uygular: satırların güncelliği, metin değiştirme, yorumları işaretleme, thread'i çözme, PR olayı, audit ([ADR-072](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-072)). Commit'i WebEdit'in yolundan yazar (dal koruması, secret taraması, CAS, ref olayları); WebEdit zaten PullRequest'e bağlı olduğundan bu iş PullRequest modülünde değil | `review_comments` (öneri kolonları) | WebEdit, Git, Rbac, Repository, Audit | `SuggestionService` | 20 |
-| **CodeOwners** (alt katman) | Hedef daldaki CODEOWNERS dosyasını okur ve ayrıştırır (commit'e göre önbellek), PR'ın değişen dosyalarının sahiplerini bulur, sahipleri otomatik inceleyen olarak ekler (PR açılışı, taslaktan çıkış, kaynak dala push), merge için sahip onayı koşulunu hesaplar ([ADR-073](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-073)). PullRequest ve RefUpdates'in altında: ikisi de onu çağırır | `pull_request_reviewers.is_code_owner`, `protected_branches.require_code_owner_review` | Git, Rbac, NotificationWriter, Audit | `CodeOwnersService` | 21 |
-| **SecurityAlerts** | Bağımlılık güvenlik uyarıları ([ADR-074](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-074)): OSV arşivlerini içe aktarır (ADMIN yüklemesi, günlük indirme `ADVISORY_SYNC_ENABLED`, `pnpm advisories:import`; kendi zip okuyucusu), varsayılan dalın lock dosyalarını kuyrukla tarar, paketleri SemVer/PEP 440 aralıklarıyla eşler, uyarıların yaşam döngüsünü tutar (açık, düzeldi, kapatıldı), yeni yüksek/kritik uyarıları BAKIMCI+'ya bildirir; "Güvenlik" sekmesi ve yönetim uçları. Tetikleyicisi (`DependencyScanTrigger`) RefUpdates ve repo yaşam döngüsünün altında | `security_advisories`, `security_advisory_packages`, `advisory_sources`, `repository_dependencies`, `dependency_scan_repos`, `security_alerts` | Git, Rbac, Repository (çözümleyici), NotificationWriter, Audit | `DependencyAlertsService`, `AdvisorySyncService`, `/api/v1/repos/:ns/:repo/security/alerts`, `/api/v1/admin/security/*` | 22 |
-| **CiModule** | Dahili CI ([ADR-060](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-060)): çalıştırma listesi ve ayrıntısı, log, yeniden çalıştırma/iptal, commit durumları, CI secret'ları, izinli imajlar, runner'ın iç API'si (kiralama, kaynak kod, log, sonuç) | `ci_runs`, `ci_jobs`, `ci_steps`, `ci_log_chunks`, `ci_secrets`, `ci_allowed_images`, `ci_runners`, `commit_statuses` | CiTrigger, Repository, Rbac, Git, Audit, Notification | `CiService` | 12 |
-| **CiTrigger** (alt katman) | Push (RefUpdates) ve PR açma/güncelleme/yeniden açma olayında, commit'teki `.tayyar/ci.yml`'e göre iş transaction'ı içinde çalıştırma oluşturur; commit başına tek çalıştırma; dalın sıradaki eski çalıştırmalarını iptal eder | – (`ci_runs`'a yazar) | Git | `CiTriggerService` | 12 |
-| **NotificationModule** | Uygulama içi bildirimler (Faz 6: reviewer atama, PR olayları), e-posta ve tercihler (Faz 9, SMTP'ye bağlı) | `notifications`, `notification_preferences` | Rbac, Repository (okurken erişim kontrolü) | `NotificationWriter` (iş transaction'ında yazma), `/api/v1/notifications` | 6 (temel), 9 |
-| **AuditLogModule** | Değiştirilemez denetim kaydı, sorgulama, dışa aktarma | `audit_logs` | Core | `AuditService.record()` | 2'de başlar, 9'da tamamlanır |
+| **Core** (`config`, `prisma`, `health`, `events`, `scheduler`) | Environment variable validation, Prisma connection, liveness/readiness, domain event infrastructure, scheduled jobs (with a single-runner guarantee, [ADR-030](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-030)) | – | – | `PrismaService`, `ConfigService`, `EventBus`, `JobScheduler` | 1 (config, prisma, health), 2 (scheduler) |
+| **AuthModule** | Login/logout, session, MFA/TOTP, password change, password reset (started by an administrator in Phase 2, self-service by email once SMTP arrives: [ADR-031](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-031)), authentication with PAT and SSH key, CSRF, trusted proxy / client IP resolution | `sessions`, `mfa_factors`, `recovery_codes`, `personal_access_tokens`, `password_reset_tokens` | User, Audit | `AuthGuard`, `CurrentUser` decorator, `TokenAuthService` (for Git HTTP) | 2 |
+| **UserModule** | User lifecycle, profile, status (active/suspended), system role (`ADMIN`/`AUDITOR`/`PROJECT_MANAGER`/`USER`), SSH key management. Also creates the personal namespace when a user is created. | `users`, `ssh_keys` | Namespace, Audit | `UserService`, `SshKeyService` | 2 (SSH key: 5) |
+| **NamespaceModule** | Uniqueness of the first URL segment (username / project slug), reserved names, namespace resolution | `namespaces` | Core | `NamespaceService` | 2 |
+| **RbacModule** | Role and permission model, **sole owner** of the membership tables, administrator visibility, the `can(user, action, resourceContext)` decision. It does not read the repository table: the resource information is passed in by the caller as a `ResourceContext` (§5.3/5). | `project_members`, `repository_members` | User, Namespace | `PermissionGuard`, `@RequirePermission()`, `AccessPolicy`, `MembershipService` | 3 |
+| **ProjectModule** | Team projects (a namespace type), project settings. Adding/removing members goes through Rbac's `MembershipService`. | `projects` | Namespace, Rbac, Audit | `ProjectService` | 3 (create, list, members), 4 (settings, delete) |
+| **RepositoryModule** | Repository metadata, creating personal and project repos, delete/archive, ownership transfer, collaborator management, default branch, file browser and README. All repos are private. | `repositories` | Namespace, Project, Rbac, Git, Audit | `RepositoryService`, `RepositoryResolver` | 3 (metadata read, resolver, collaborators; [ADR-038](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-038)), 4 (create, browser, transfer, archive, delete) |
+| **GitModule** | The single entry point to the native Git CLI: safe execution, storage path, read/write primitives. **It is pure infrastructure** and knows nothing about authorization. | – (file system) | Core | `GitRunner`, `GitReader`, `GitWriter`, `RepoStorage` | 4 (read), 5 (write) |
+| **GitTransportModule** | Smart HTTP endpoints (`:3001`, `/git/*`), internal API (`:3101`): SSH key lookup, SSH authorization, pre/post-receive hook endpoints | – | Git, Repository, Rbac, Branch, Auth, Audit | – (controllers only) | 5 |
+| **BranchModule** | Branch listing/creation/deletion, protected branch rules, push policy evaluation | `protected_branches` | Repository, Git, Rbac | `BranchService`, `BranchProtectionService` | 5, 7 |
+| **CommitModule** | Commit history, commit detail, diff, comparison | – | Repository, Git | `CommitService`, `DiffService` | 5 |
+| **PullRequestModule** | PR lifecycle, numbering, reviewer assignment, merge (merge/squash) | `pull_requests`, `pull_request_reviewers`, `pr_comments` | Branch, Commit, CodeReview, Rbac | `PullRequestService` | 6 |
+| **CodeReviewModule** | Reviews (approve / request changes), line comments, mergeability check | `reviews`, `review_comments` | Commit, Rbac | `ReviewService`, `MergeabilityService` | 7 |
+| **ReleaseModule** | Tag, SemVer validation, release and release notes | `releases` | Branch, Commit, Git, Rbac | `ReleaseService` | 8 |
+| **IssueModule** | Issue lifecycle (numbers shared with PRs), comments, labels, assignees, timeline, list and filters | `issues`, `issue_comments`, `issue_events`, `labels`, `issue_labels`, `issue_assignees` | Repository, Rbac, IssueLinks, Audit, Notification | `IssueService` | 11 |
+| **IssueLinks** (sublayer) | `closes #N` links in the PR description, and closing the linked issues when the PR is merged into the default branch. Web merge (PullRequest) and merge detected through a push (RefUpdates) call the same path | `pull_request_issue_links` | Audit, Notification | `IssueLinkService` | 11 |
+| **Mentions** (sublayer) | Records `@user` names in issue/PR bodies, comments, reviews and line comments and notifies those who can read them (new names, at most 50); reduces the `mentions` field in responses to existing users (`MentionsInterceptor`); `@` suggestions (`GET /v1/repos/:ns/:repo/mentionable`). Called by the Issue and PullRequest modules ([ADR-070](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-070)) | `mentions` | IssueLinks (access), Notification, Rbac, Repository (resolver) | `MentionService`, `MentionsInterceptor` | 19 |
+| **Suggestions** (sublayer) | Applies code suggestions from PR line comments to the source branch as a single commit: freshness of the lines, text replacement, marking the comments, resolving the thread, PR event, audit ([ADR-072](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-072)). It writes the commit through WebEdit's path (branch protection, secret scanning, CAS, ref events); since WebEdit already depends on PullRequest, this logic is not in the PullRequest module | `review_comments` (suggestion columns) | WebEdit, Git, Rbac, Repository, Audit | `SuggestionService` | 20 |
+| **CodeOwners** (sublayer) | Reads and parses the CODEOWNERS file on the target branch (cached by commit), finds the owners of the PR's changed files, adds owners automatically as reviewers (PR opened, out of draft, push to the source branch), computes the owner approval condition for merge ([ADR-073](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-073)). Sits below PullRequest and RefUpdates: both call it | `pull_request_reviewers.is_code_owner`, `protected_branches.require_code_owner_review` | Git, Rbac, NotificationWriter, Audit | `CodeOwnersService` | 21 |
+| **SecurityAlerts** | Dependency security alerts ([ADR-074](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-074)): imports OSV archives (ADMIN upload, daily download `ADVISORY_SYNC_ENABLED`, `pnpm advisories:import`; its own zip reader), scans the default branch's lock files through a queue, matches packages with SemVer/PEP 440 ranges, keeps the alert lifecycle (open, fixed, dismissed), notifies MAINTAINER+ about new high/critical alerts; the "Security" tab and admin endpoints. Its trigger (`DependencyScanTrigger`) sits below RefUpdates and the repo lifecycle | `security_advisories`, `security_advisory_packages`, `advisory_sources`, `repository_dependencies`, `dependency_scan_repos`, `security_alerts` | Git, Rbac, Repository (resolver), NotificationWriter, Audit | `DependencyAlertsService`, `AdvisorySyncService`, `/api/v1/repos/:ns/:repo/security/alerts`, `/api/v1/admin/security/*` | 22 |
+| **CiModule** | Built-in CI ([ADR-060](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-060)): run list and detail, logs, rerun/cancel, commit statuses, CI secrets, allowed images, the runner's internal API (lease, source code, logs, result) | `ci_runs`, `ci_jobs`, `ci_steps`, `ci_log_chunks`, `ci_secrets`, `ci_allowed_images`, `ci_runners`, `commit_statuses` | CiTrigger, Repository, Rbac, Git, Audit, Notification | `CiService` | 12 |
+| **CiTrigger** (sublayer) | On a push (RefUpdates) and on PR open/update/reopen, creates a run inside the business transaction according to the commit's `.tayyar/ci.yml`; one run per commit; cancels the branch's older queued runs | – (writes to `ci_runs`) | Git | `CiTriggerService` | 12 |
+| **NotificationModule** | In-app notifications (Phase 6: reviewer assignment, PR events), email and preferences (Phase 9, depends on SMTP) | `notifications`, `notification_preferences` | Rbac, Repository (access check on read) | `NotificationWriter` (writes in the business transaction), `/api/v1/notifications` | 6 (basic), 9 |
+| **AuditLogModule** | Immutable audit log, querying, export | `audit_logs` | Core | `AuditService.record()` | Starts in 2, completed in 9 |
 
-### 5.3 Modüller arası iletişim kuralları
+### 5.3 Inter-module communication rules
 
-1. **Senkron çağrı:** Yalnızca hedef modülün `exports` listesindeki servisler kullanılır. Başka modülün iç dosyalarına (`*.repository.ts`, iç DTO'lar) import yapılmaz.
-2. **Tablo sahipliği:** Bir modül yalnızca kendi tablolarına yazar. Okuma için de sahibin servisi kullanılır. Aynı transaction'da birden fazla modülün yazması gerekiyorsa sahip modülün servisleri `Prisma.TransactionClient` alacak şekilde tasarlanır (Unit of Work).
-3. **Domain event'leri** (in-process, `@nestjs/event-emitter`, [ADR-018](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-018)): Yan etkiler için kullanılır. Örnekler: `repository.pushed`, `pull_request.opened`, `pull_request.merged`, `review.submitted`, `user.password_changed`. Dinleyiciler idempotent yazılır. Kritik event'ler ileride transactional outbox'a taşınabilir.
-4. **Yetki kontrolü** controller seviyesinde `PermissionGuard` ile, kaynak bazlı ikinci kontrol ise servis seviyesinde `AccessPolicy` ile yapılır (derinlemesine savunma).
-5. **Döngüsüz yetki çözümleme:** `RbacModule` (Katman 2), `repositories` tablosunu okumak için `RepositoryModule`'e (Katman 3) bağımlı **olamaz**. Bunun yerine `RepositoryResolver` (Katman 3) slug'dan bir `ResourceContext` üretir ve bunu `AccessPolicy.can(user, action, ctx)`'e verir. `ResourceContext` şunları içerir: `repositoryId`, `namespaceKind`, `ownerUserId`, `projectId`, `isArchived`. Rbac yalnızca kendi üyelik tablolarını okur.
-6. **Audit yazımı** iş transaction'ının içinde, `AuditService.record(tx, …)` ile yapılır. Git push gibi DB transaction'ı dışındaki olaylar post-receive'de ayrı transaction ile kaydedilir.
+1. **Synchronous calls:** Only services in the target module's `exports` list are used. No imports from another module's internal files (`*.repository.ts`, internal DTOs).
+2. **Table ownership:** A module writes only to its own tables. Reads also go through the owner's service. If several modules need to write in the same transaction, the owner module's services are designed to accept a `Prisma.TransactionClient` (Unit of Work).
+3. **Domain events** (in-process, `@nestjs/event-emitter`, [ADR-018](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-018)): Used for side effects. Examples: `repository.pushed`, `pull_request.opened`, `pull_request.merged`, `review.submitted`, `user.password_changed`. Listeners are written to be idempotent. Critical events may be moved to a transactional outbox later.
+4. **Authorization checks** are done at the controller level with `PermissionGuard`, and the second, resource-based check at the service level with `AccessPolicy` (defense in depth).
+5. **Cycle-free authorization resolution:** `RbacModule` (Layer 2) **cannot** depend on `RepositoryModule` (Layer 3) to read the `repositories` table. Instead, `RepositoryResolver` (Layer 3) produces a `ResourceContext` from the slug and passes it to `AccessPolicy.can(user, action, ctx)`. `ResourceContext` contains: `repositoryId`, `namespaceKind`, `ownerUserId`, `projectId`, `isArchived`. Rbac reads only its own membership tables.
+6. **Audit writes** are done inside the business transaction with `AuditService.record(tx, …)`. Events outside a DB transaction, such as a Git push, are recorded in post-receive in a separate transaction.
 
-### 5.4 Modül içi yapı (standart)
+### 5.4 Internal module structure (standard)
 
 ```text
-apps/api/src/modules/<modul>/
-  <modul>.module.ts          # Nest modülü; exports = public API
-  <modul>.controller.ts      # HTTP katmanı: doğrulama, guard, DTO <-> domain
-  <modul>.service.ts         # iş kuralları (SOLID: tek sorumluluk)
-  <modul>.repository.ts      # Prisma erişimi (yalnızca bu modülün tabloları)
-  <modul>.policy.ts          # (gerekirse) kaynak bazlı yetki kuralları
-  dto/                       # istek/yanıt şemaları (zod, packages/shared'dan)
-  events/                    # bu modülün yayınladığı event tipleri
-  *.spec.ts                  # unit testler kodun yanında
+apps/api/src/modules/<module>/
+  <module>.module.ts         # Nest module; exports = public API
+  <module>.controller.ts     # HTTP layer: validation, guard, DTO <-> domain
+  <module>.service.ts        # business rules (SOLID: single responsibility)
+  <module>.repository.ts     # Prisma access (only this module's tables)
+  <module>.policy.ts         # (if needed) resource-based authorization rules
+  dto/                       # request/response schemas (zod, from packages/shared)
+  events/                    # event types this module publishes
+  *.spec.ts                  # unit tests next to the code
 ```
 
-Mevcut `src/health` ve `src/prisma` çekirdek klasörleridir. Faz 1'de `src/core/` altına taşınmaları planlanır ([PHASE_1 planı](../development/PHASE_1_IMPLEMENTATION_PLAN.md)).
+The existing `src/health` and `src/prisma` are core folders. Moving them under `src/core/` is planned in Phase 1 ([PHASE_1 plan](../development/PHASE_1_IMPLEMENTATION_PLAN.md)).
 
-## 6. Monorepo yapısı
+## 6. Monorepo structure
 
 ```text
 tayyar/
   apps/
     web/                 # Next.js
     api/                 # NestJS (modular monolith)
-    git-ssh/             # (Faz 5) OpenSSH erişim katmanı: forced command wrapper
+    git-ssh/             # (Phase 5) OpenSSH access layer: forced command wrapper
   packages/
-    shared/              # FE/BE ortak tipler, zod şemaları, sabitler (iş kuralı yok)
+    shared/              # shared FE/BE types, zod schemas, constants (no business rules)
   infrastructure/
-    docker/              # Dockerfile'lar
-    nginx/               # nginx.conf ve site konfigürasyonları
+    docker/              # Dockerfiles
+    nginx/               # nginx.conf and site configurations
   docs/
     architecture/  security/  decisions/  development/
   docker-compose.yml
@@ -256,26 +256,26 @@ tayyar/
   .env.example
 ```
 
-**Kurallar:** `packages/shared` hiçbir uygulamaya bağımlı olamaz. `apps/*` birbirini import edemez, paylaşılacak kod `packages/` altına taşınır.
+**Rules:** `packages/shared` cannot depend on any app. `apps/*` cannot import each other; code to be shared is moved under `packages/`.
 
-## 7. Veri akışları
+## 7. Data flows
 
-### 7.1 Web isteği (oturum açmış kullanıcı, sunucu tarafı render)
+### 7.1 Web request (logged-in user, server-side render)
 
 ```mermaid
 sequenceDiagram
     autonumber
-    participant B as Tarayıcı
+    participant B as Browser
     participant N as Nginx
     participant W as Next.js
     participant A as NestJS API
     participant D as PostgreSQL
     participant G as Git storage
 
-    B->>N: GET /proje-x/repo-y (session cookie)
+    B->>N: GET /project-x/repo-y (session cookie)
     N->>W: proxy
-    W->>A: GET /api/projects/proje-x/repos/repo-y (cookie forward)
-    A->>D: session doğrula (token hash)
+    W->>A: GET /api/projects/project-x/repos/repo-y (cookie forward)
+    A->>D: verify session (token hash)
     A->>A: RBAC: repository.read?
     A->>D: repository metadata
     A->>G: git ls-tree / cat-file (README)
@@ -283,57 +283,57 @@ sequenceDiagram
     W-->>B: HTML (SSR)
 ```
 
-### 7.2 HTTPS üzerinden clone/fetch
+### 7.2 Clone/fetch over HTTPS
 
 ```mermaid
 sequenceDiagram
     autonumber
-    participant C as git istemcisi
+    participant C as git client
     participant N as Nginx
     participant A as NestJS (GitHttpController)
     participant D as PostgreSQL
     participant G as git upload-pack
 
-    C->>N: GET /proje-x/repo-y.git/info/refs?service=git-upload-pack
-    N->>A: proxy → :3001/git/proje-x/repo-y.git/info/refs (buffering kapalı)
-    A->>A: Basic auth: kullanıcı adı + PAT
-    A->>D: PAT hash doğrula, süre, scope (repository:read), kullanıcı ACTIVE mi
+    C->>N: GET /project-x/repo-y.git/info/refs?service=git-upload-pack
+    N->>A: proxy → :3001/git/project-x/repo-y.git/info/refs (buffering off)
+    A->>A: Basic auth: username + PAT
+    A->>D: verify PAT hash, expiry, scope (repository:read), is the user ACTIVE
     A->>A: RBAC: repository.read?
     A->>G: spawn git upload-pack --stateless-rpc --advertise-refs
     G-->>C: ref advertisement (stream)
-    C->>N: POST /proje-x/repo-y.git/git-upload-pack
+    C->>N: POST /project-x/repo-y.git/git-upload-pack
     N->>A: proxy
     A->>G: spawn git upload-pack --stateless-rpc (stdin/stdout stream)
     G-->>C: packfile (stream)
-    A->>D: audit (repository.fetched, örnekleme ile)
+    A->>D: audit (repository.fetched, sampled)
 ```
 
-### 7.3 SSH üzerinden push (protected branch kontrolü ile)
+### 7.3 Push over SSH (with protected branch check)
 
 ```mermaid
 sequenceDiagram
     autonumber
-    participant C as git istemcisi
+    participant C as git client
     participant S as sshd (git-ssh)
-    participant A as NestJS (iç API)
+    participant A as NestJS (internal API)
     participant R as git receive-pack
     participant H as pre-receive hook
 
-    C->>S: ssh git@host git-receive-pack 'proje-x/repo-y.git'
-    S->>A: AuthorizedKeysCommand → iç API :3101 (fingerprint)
-    A-->>S: key ve sahibi ACTIVE ise forced command satırı, değilse boş (ret)
+    C->>S: ssh git@host git-receive-pack 'project-x/repo-y.git'
+    S->>A: AuthorizedKeysCommand → internal API :3101 (fingerprint)
+    A-->>S: forced command line if the key and its owner are ACTIVE, otherwise empty (deny)
     S->>S: forced command: tayyar-serve (restrict, no-pty)
     S->>A: :3101 authorize(keyId, service, path)
-    A-->>S: izin + repoId + kısa ömürlü hook token
-    S->>R: exec git-receive-pack (UUID yolu)
+    A-->>S: allow + repoId + short-lived hook token
+    S->>R: exec git-receive-pack (UUID path)
     C->>R: packfile
-    R->>H: ref güncellemeleri (old new ref)
+    R->>H: ref updates (old new ref)
     H->>A: POST :3101/internal/hooks/pre-receive (hook token)
-    A->>A: branch protection, force push, silme ve izin kontrolü
-    A-->>H: izin ver / reddet (mesaj ile)
+    A->>A: branch protection, force push, delete and permission check
+    A-->>H: allow / deny (with message)
     H-->>R: exit 0 / 1
-    R-->>C: sonuç
-    Note over R,A: post-receive hook ile repository.pushed event'i, audit ve PR güncellemesi
+    R-->>C: result
+    Note over R,A: post-receive hook: repository.pushed event, audit and PR update
 ```
 
 ### 7.4 Pull request merge
@@ -341,7 +341,7 @@ sequenceDiagram
 ```mermaid
 sequenceDiagram
     autonumber
-    participant U as Kullanıcı
+    participant U as User
     participant A as PullRequestService
     participant M as MergeabilityService
     participant L as PostgreSQL advisory lock
@@ -349,152 +349,152 @@ sequenceDiagram
 
     U->>A: POST /api/.../pulls/42/merge (CSRF token)
     A->>A: RBAC: pull_request.merge?
-    A->>M: onay sayısı, zorunlu reviewer, protected branch, CI (ileride)
-    M-->>A: uygun / değil (gerekçe)
+    A->>M: approval count, required reviewer, protected branch, CI (later)
+    M-->>A: mergeable / not (reason)
     A->>L: pg_advisory_xact_lock(repoId)
-    A->>G: merge-tree --write-tree ve commit-tree
-    A->>G: update-ref refs/heads/main yeni-sha beklenen-eski-sha (CAS)
-    A->>A: PR durumu MERGED, merge_commit_sha
+    A->>G: merge-tree --write-tree and commit-tree
+    A->>G: update-ref refs/heads/main new-sha expected-old-sha (CAS)
+    A->>A: PR status MERGED, merge_commit_sha
     A-->>U: 200
-    Note over A: event pull_request.merged ile bildirim ve audit
+    Note over A: event pull_request.merged: notification and audit
 ```
 
-### 7.5 Tarayıcıdan dosya değişikliği ([ADR-067](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-067))
+### 7.5 File change from the browser ([ADR-067](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-067))
 
 ```mermaid
 sequenceDiagram
     autonumber
-    participant U as Kullanıcı (editör / yükleme)
+    participant U as User (editor / upload)
     participant A as WebCommitService
     participant G as GitWriter
     participant S as SecretScanService
     participant R as RefUpdatesService
 
-    U->>A: POST /v1/repos/:ns/:repo/commits (değişiklikler, dal, baseOid, hedef)
-    A->>A: repository.push, arşiv, yazma kapısı, yol ve boyut sınırları
-    A->>A: dal kuralları ve dal koruması (push'la aynı fonksiyon)
-    A->>G: dal ucu baseOid'den ilerlediyse aynı dosyalar değişti mi? (değiştiyse 409 file_changed)
-    G->>G: hash-object → ls-tree/mktree (alttan üste) → commit-tree
-    A->>S: yeni commit'te secret taraması (bulgu → 422, ref değişmez)
-    A->>G: update-ref refs/heads/<dal> (CAS) veya yeni dal (oluştur)
-    A->>R: applied(): CI, Pages, PR ucu, bildirim, pushedAt; audit repository.file_committed
-    A-->>U: commit (ve yeni dalda açılan PR)
+    U->>A: POST /v1/repos/:ns/:repo/commits (changes, branch, baseOid, target)
+    A->>A: repository.push, archive, write gate, path and size limits
+    A->>A: branch rules and branch protection (same function as push)
+    A->>G: if the branch tip moved past baseOid, did the same files change? (if so, 409 file_changed)
+    G->>G: hash-object → ls-tree/mktree (bottom up) → commit-tree
+    A->>S: secret scan on the new commit (finding → 422, ref unchanged)
+    A->>G: update-ref refs/heads/<branch> (CAS) or new branch (create)
+    A->>R: applied(): CI, Pages, PR head, notification, pushedAt; audit repository.file_committed
+    A-->>U: commit (and the PR opened on the new branch)
 ```
 
-### 7.6 Kod araması ([ADR-068](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-068))
+### 7.6 Code search ([ADR-068](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-068))
 
 ```mermaid
 sequenceDiagram
     autonumber
     participant R as RefUpdatesService
-    participant Q as code_search_repos (kuyruk)
-    participant I as CodeIndexer (zamanlayıcı)
+    participant Q as code_search_repos (queue)
+    participant I as CodeIndexer (scheduler)
     participant G as GitReader
     participant D as code_search_files
-    participant U as Kullanıcı
+    participant U as User
     participant S as CodeSearchService
 
-    R->>Q: varsayılan dal ilerledi → QUEUED (push, web commit, merge)
-    I->>Q: kirala (FOR UPDATE SKIP LOCKED)
-    I->>G: ls-tree -r (ağaç), OID'i değişen dosyalar için cat-file --batch
-    I->>D: metin dosyalarını yaz / sil (dizin dışı kurallar, sınırlar)
+    R->>Q: default branch moved → QUEUED (push, web commit, merge)
+    I->>Q: lease (FOR UPDATE SKIP LOCKED)
+    I->>G: ls-tree -r (tree), cat-file --batch for files whose OID changed
+    I->>D: write / delete text files (exclusion rules, limits)
     I->>Q: READY, commit_sha
-    U->>S: GET /v1/search/code?q= (veya repo içinde)
-    S->>S: sorguyu ayrıştır, yetki filtresi (üyelik / repository.read)
-    S->>D: parametreli LIKE + pg_trgm GIN, 5 sn sınır
-    S-->>U: dosyalar, satır grupları, vurgu aralıkları, yan filtre sayıları
+    U->>S: GET /v1/search/code?q= (or within a repo)
+    S->>S: parse the query, permission filter (membership / repository.read)
+    S->>D: parameterized LIKE + pg_trgm GIN, 5 s limit
+    S-->>U: files, line groups, highlight ranges, side filter counts
 ```
 
-### 7.7 Bağımlılık güvenlik uyarıları ([ADR-074](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-074))
+### 7.7 Dependency security alerts ([ADR-074](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-074))
 
 ```mermaid
 sequenceDiagram
     autonumber
-    participant A as ADMIN / zamanlayıcı / komut
+    participant A as ADMIN / scheduler / command
     participant S as AdvisorySyncService
-    participant O as OSV deposu (yalnızca çevrimiçi)
+    participant O as OSV repository (online only)
     participant I as AdvisoryImporter
     participant R as RefUpdatesService
-    participant Q as dependency_scan_repos (kuyruk)
+    participant Q as dependency_scan_repos (queue)
     participant J as DependencyScanJobs
     participant M as DependencyAlertsService
     participant N as NotificationWriter
 
-    A->>S: arşiv yükle (202) / Şimdi güncelle / günlük kontrol
-    S->>O: GET /<ekosistem>/all.zip (If-None-Match) — repo bilgisi gitmez
-    S->>I: zip'i akışla oku, tek transaction'da değiştir
-    I->>M: tüm repoları kayıtlı paketlerle yeniden eşle (git okuması yok)
-    R->>Q: varsayılan dal ilerledi → QUEUED
-    J->>Q: kirala (FOR UPDATE SKIP LOCKED)
-    J->>M: ls-tree + lock dosyalarını oku, ayrıştır
-    M->>M: repository_dependencies'i yenile, uyarıları aç / düzelt / yeniden aç
-    M->>N: yeni yüksek/kritik uyarılar → BAKIMCI ve SAHİP (tek bildirim)
+    A->>S: upload archive (202) / Update now / daily check
+    S->>O: GET /<ecosystem>/all.zip (If-None-Match) — no repo information is sent
+    S->>I: read the zip as a stream, replace in a single transaction
+    I->>M: rematch all repos against the stored packages (no git reads)
+    R->>Q: default branch moved → QUEUED
+    J->>Q: lease (FOR UPDATE SKIP LOCKED)
+    J->>M: ls-tree + read lock files, parse
+    M->>M: refresh repository_dependencies, open / fix / reopen alerts
+    M->>N: new high/critical alerts → MAINTAINER and OWNER (single notification)
 ```
 
-## 8. Adres (URL) şeması
+## 8. Address (URL) scheme
 
-| Amaç | Desen |
+| Purpose | Pattern |
 |---|---|
-| Web arayüzü | `https://git.<sirket>/<namespace>/<repo>` |
-| REST API | `https://git.<sirket>/api/...` |
-| Git HTTPS | `https://git.<sirket>/<namespace>/<repo>.git` |
-| Git SSH | `git@git.<sirket>:<namespace>/<repo>.git` |
-| Ham dosya | `https://git.<sirket>/raw/<namespace>/<repo>/<ref>/<yol>`. Ayrı origin değerlendirilecek: [ADR-020](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-020) |
+| Web UI | `https://git.<company>/<namespace>/<repo>` |
+| REST API | `https://git.<company>/api/...` |
+| Git HTTPS | `https://git.<company>/<namespace>/<repo>.git` |
+| Git SSH | `git@git.<company>:<namespace>/<repo>.git` |
+| Raw file | `https://git.<company>/raw/<namespace>/<repo>/<ref>/<path>`. A separate origin will be evaluated: [ADR-020](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-020) |
 
-`<namespace>` ya bir **kullanıcı adıdır** (kişisel repo, ör. `/ensar/deneme`) ya da bir **proje slug'ıdır** (ekip reposu, ör. `/odeme-sistemi/api`). İkisi aynı ad uzayını paylaşır, dolayısıyla aynı ad hem kullanıcıya hem projeye verilemez ([ADR-025](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-025)). `api`, `raw`, `admin`, `login`, `settings`, `explore`, `_next` gibi adlar **rezervedir**.
+`<namespace>` is either a **username** (personal repo, e.g. `/ensar/test`) or a **project slug** (team repo, e.g. `/payment-system/api`). The two share the same name space, so the same name cannot be given to both a user and a project ([ADR-025](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-025)). Names like `api`, `raw`, `admin`, `login`, `settings`, `explore`, `_next` are **reserved**.
 
-**Görünürlük:** Tüm repolar private'tır. Kullanıcı yalnızca sahibi olduğu, collaborator olarak eklendiği veya üyesi olduğu projedeki repoları görür. `ADMIN` ve `AUDITOR` rolleri tüm repoları görür ([ADR-026](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-026), [SECURITY_ARCHITECTURE §4](SECURITY_ARCHITECTURE.md#4-yetkilendirme-rbac)).
+**Visibility:** All repos are private. A user sees only the repos they own, the repos they were added to as a collaborator, or the repos in projects they are a member of. The `ADMIN` and `AUDITOR` roles see all repos ([ADR-026](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-026), [SECURITY_ARCHITECTURE §4](SECURITY_ARCHITECTURE.md#4-authorization-rbac)).
 
-**Smart HTTP yönlendirmesi ([ADR-032](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-032)):** API'nin tüm rotaları `/api` global prefix'i altındadır. Bu yüzden Git istemcisinin kullandığı public yol API'ye doğrudan gidemez. Nginx yalnızca şu üç desene uyan istekleri API'nin prefix dışı tutulan `/git/...` rotalarına eşler:
-- `^/<ns>/<repo>\.git/info/refs$` (`service` parametresi `git-upload-pack` veya `git-receive-pack` olmalı),
+**Smart HTTP routing ([ADR-032](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-032)):** All API routes are under the `/api` global prefix. So the public path the Git client uses cannot go to the API directly. Nginx maps only requests that match these three patterns to the API's `/git/...` routes, which are kept outside the prefix:
+- `^/<ns>/<repo>\.git/info/refs$` (the `service` parameter MUST be `git-upload-pack` or `git-receive-pack`),
 - `^/<ns>/<repo>\.git/git-upload-pack$`,
 - `^/<ns>/<repo>\.git/git-receive-pack$`.
 
-Diğer her `*.git/*` yolu **404** döner. Dumb HTTP protokolü (repo dosyalarını statik sunmak) yoktur. Geliştirmede aynı eşleme Next.js `rewrites` ile yapılır.
+Every other `*.git/*` path returns **404**. There is no dumb HTTP protocol (serving repo files statically). In development, the same mapping is done with Next.js `rewrites`.
 
-**Ad değişikliği:** Kullanıcı adı, proje slug'ı ve repo adı Faz 2–8 boyunca **değiştirilemez**. Yeniden adlandırma ve eski URL'den yönlendirme (`namespace_redirects`) ertelenmiştir ([ARCHITECTURE_REVIEW](ARCHITECTURE_REVIEW.md#3-ertelenmesi-gereken-özellikler)). Sahiplik devri ise ad değiştirmeden yapılabilir.
+**Renaming:** The username, project slug and repo name **cannot be changed** during Phases 2–8. Renaming and redirects from the old URL (`namespace_redirects`) are postponed ([ARCHITECTURE_REVIEW](ARCHITECTURE_REVIEW.md#3-features-that-should-be-deferred)). An ownership transfer, however, can be done without changing names.
 
-## 9. Frontend mimarisi
+## 9. Frontend architecture
 
-- **Next.js App Router.** Sayfalar varsayılan olarak Server Component'tir. Veri sunucu tarafında API'den çekilir. Kullanıcının session cookie'si ve **istemci IP'si** (`X-Forwarded-For`, Nginx'ten gelen değer korunarak) iletilir. API yalnızca güvenilir proxy listesindeki adreslerden (Nginx, web) gelen `X-Forwarded-For` değerine güvenir. Aksi halde audit kayıtları ve IP bazlı rate limit, istemci yerine web container'ının IP'sini görür.
-- **Durum değiştiren istekler (mutation)** yalnızca tarayıcıdan `/api/...` adresine CSRF token ile yapılır. Next.js **Server Actions mutation için kullanılmaz**: tek bir CSRF ve Origin kontrol noktası kalır.
-- **İş kuralı ve yetki kararı frontend'de yoktur.** Buton gizleme yalnızca kullanıcı deneyimi içindir; asıl kontrol API'dedir.
-- **Same-origin API.** Tarayıcı yalnızca kendi origin'ine istek atar: geliştirmede Next.js `rewrites`, üretimde Nginx. CORS gerekmez ([ADR-009](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-009)).
-- **Kullanıcı içeriği** (Markdown/README, yorumlar, dosya içeriği) sanitize edilerek render edilir. `dangerouslySetInnerHTML` yalnızca sanitize edilmiş çıktı ile ve code review onayıyla kullanılır.
-- **Ortak tipler ve şemalar** `packages/shared` içindeki zod şemalarından türetilir ([ADR-022](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-022)).
+- **Next.js App Router.** Pages are Server Components by default. Data is fetched from the API on the server side. The user's session cookie and the **client IP** (`X-Forwarded-For`, preserving the value from Nginx) are forwarded. The API trusts the `X-Forwarded-For` value only from addresses in the trusted proxy list (Nginx, web). Otherwise audit records and the IP-based rate limit would see the IP of the web container instead of the client.
+- **State-changing requests (mutations)** are made only from the browser to `/api/...` with a CSRF token. Next.js **Server Actions are not used for mutations**: a single CSRF and Origin check point remains.
+- **There are no business rules or authorization decisions in the frontend.** Hiding a button is only for user experience; the real check is in the API.
+- **Same-origin API.** The browser sends requests only to its own origin: Next.js `rewrites` in development, Nginx in production. No CORS is needed ([ADR-009](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-009)).
+- **User content** (Markdown/README, comments, file contents) is sanitized before rendering. `dangerouslySetInnerHTML` is used only with sanitized output and with code review approval.
+- **Shared types and schemas** are derived from the zod schemas in `packages/shared` ([ADR-022](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-022)).
 
-## 10. Çapraz kesen konular
+## 10. Cross-cutting concerns
 
-| Konu | Karar |
+| Topic | Decision |
 |---|---|
-| Konfigürasyon | Kök `.env` (geliştirme). Üretimde ortam değişkenleri ve `*_FILE` ile Docker secret dosyaları. Açılışta şema doğrulaması yapılır, eksik değişkende uygulama başlamaz. |
-| Hata formatı | `{ "error": { "code": "REPOSITORY_NOT_FOUND", "message": "...", "requestId": "..." } }`. Stack trace dışarı verilmez. |
-| Loglama | JSON yapılandırılmış log, her istekte `requestId`. Parola, token, cookie ve PAT **loglanmaz** (redaction). |
-| Zaman | Tüm zamanlar UTC ve `timestamptz`. |
-| Kimlikler | UUIDv7 (zaman sıralı). Kullanıcıya görünen PR numarası repository bazlı artan tam sayıdır. |
-| API sürümleme | `/api/v1/...` ile Faz 2'den itibaren. Health endpoint sürümsüz kalır. |
-| Testler | Unit (Vitest, kodun yanında). E2E gerçek PostgreSQL ve gerçek `git` binary ile, geçici dizinlerde. |
-| Health | `GET /api/health/live`: süreç ayakta mı (DB'ye bakmaz). Container healthcheck bunu kullanır, böylece DB kesintisi API'nin yeniden başlatılmasına yol açmaz. `GET /api/health/ready`: DB erişimi (ileride Git storage yazılabilirliği). Nginx ve izleme bunu kullanır. Geriye uyumluluk için mevcut `GET /api/health` = `ready`. |
-| Zamanlanmış işler | `@nestjs/schedule` ile in-process çalışır. Her iş `pg_try_advisory_lock` ile tek çalıştırıcı garantisi alır ([ADR-030](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-030)). Örnekler: session ve token temizliği, `trash/` temizliği, Git bakımı, audit mühürleme. |
-| Kapanış | `SIGTERM` geldiğinde yeni Git transport isteği kabul edilmez, aktif `upload-pack`/`receive-pack` süreçlerinin bitmesi en fazla 60 sn beklenir, sonra süreçler sonlandırılır. |
-| DB bağlantısı | Uygulama `tayyar_app` rolüyle (yalnızca DML) bağlanır. Migration'lar `tayyar_migrator` rolüyle çalışır. Superuser yalnızca kurulum içindir ([ADR-028](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-028)). |
+| Configuration | Root `.env` (development). In production, environment variables and Docker secret files via `*_FILE`. Schema validation runs at startup; the application does not start if a variable is missing. |
+| Error format | `{ "error": { "code": "REPOSITORY_NOT_FOUND", "message": "...", "requestId": "..." } }`. Stack traces are not exposed. |
+| Logging | Structured JSON logs, a `requestId` on every request. Passwords, tokens, cookies and PATs are **not logged** (redaction). |
+| Time | All times are UTC and `timestamptz`. |
+| IDs | UUIDv7 (time-ordered). The PR number shown to users is an incrementing integer per repository. |
+| API versioning | `/api/v1/...` from Phase 2 on. The health endpoint stays unversioned. |
+| Tests | Unit (Vitest, next to the code). E2E with real PostgreSQL and the real `git` binary, in temporary directories. |
+| Health | `GET /api/health/live`: is the process up (does not check the DB). The container healthcheck uses this, so a DB outage does not cause the API to be restarted. `GET /api/health/ready`: DB access (later, Git storage writability). Nginx and monitoring use this. For backward compatibility, the existing `GET /api/health` = `ready`. |
+| Scheduled jobs | Run in-process with `@nestjs/schedule`. Each job takes a single-runner guarantee with `pg_try_advisory_lock` ([ADR-030](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-030)). Examples: session and token cleanup, `trash/` cleanup, Git maintenance, audit sealing. |
+| Shutdown | On `SIGTERM`, no new Git transport requests are accepted, active `upload-pack`/`receive-pack` processes are given at most 60 s to finish, then the processes are terminated. |
+| DB connection | The application connects with the `tayyar_app` role (DML only). Migrations run with the `tayyar_migrator` role. The superuser is only for installation ([ADR-028](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-028)). |
 
-## 11. Ölçeklenebilirlik ve sınırlar
+## 11. Scalability and limits
 
-- **Hedef:** tek sunucu, yüzlerce kullanıcı, binlerce repository. Dikey ölçekleme yeterli kabul edilir.
-- **Yatay ölçeklemenin önündeki engeller:** Git storage yerel dosya sistemindedir ve rate limit sayaçları in-memory tutulur. Birden fazla `api` instance'ı gerekirse Redis (rate limit, session cache) ve paylaşımlı storage gerekir. Bu ihtiyaç doğarsa ADR açılır.
-- Uzun süren Git işlemleri (büyük clone'lar) stream edilir ve bellekte tutulmaz. Zaman aşımı ve boyut limitleri [GIT_ENGINE_DESIGN §10](GIT_ENGINE_DESIGN.md#10-performans-ve-limitler) bölümündedir.
+- **Target:** a single server, hundreds of users, thousands of repositories. Vertical scaling is considered sufficient.
+- **Obstacles to horizontal scaling:** Git storage is on the local file system and rate limit counters are kept in memory. If more than one `api` instance is needed, Redis (rate limit, session cache) and shared storage are required. If this need arises, an ADR is opened.
+- Long-running Git operations (large clones) are streamed and not held in memory. Timeouts and size limits are in [GIT_ENGINE_DESIGN §10](GIT_ENGINE_DESIGN.md#10-performance-and-limits).
 
-## 12. Açık sorular (onay gerekiyor)
+## 12. Open questions (approval needed)
 
-| # | Soru | Etkisi |
+| # | Question | Impact |
 |---|---|---|
-| ~~Q1~~ | ~~Kişisel repository olacak mı?~~ **Cevaplandı (2026-12-03):** Evet. Tüm repolar private, sahip collaborator ekler, yöneticiler hepsini görür ([ADR-025](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-025), [ADR-026](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-026)). | – |
-| Q1a | ~~Şirket sahibi `ADMIN` mi `AUDITOR` mı? Ekip projesini kim oluşturabilir?~~ **Cevaplandı (2026-12-03):** şirket sahibi `AUDITOR`, sistem yöneticisi `ADMIN`; proje oluşturma `ADMIN` ve `PROJECT_MANAGER` ([ADR-026](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-026), [ADR-035](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-035)) | RBAC (Faz 3) |
-| Q2 | ~~Kimlik kaynağı?~~ **Faz 2 için yanıt (2026-12-03):** yerel kullanıcılar, açık kayıt yok; LDAP/SSO ertelendi ([ADR-036](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-036)) | AuthModule tasarımı |
-| Q3 | Kullanıcı ve repository sayısı, en büyük repository boyutu tahmini nedir? **Faz 4 (2026-12-06):** henüz belli değil; varsayılan limitlerle ilerleniyor, tümü ortam değişkeniyle ayarlanabilir ([ADR-039](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-039) §8). | Limitler, disk ve yedek planı |
-| Q4 | Bildirimler için şirket SMTP sunucusu kullanılabilir mi? | NotificationModule (Faz 9), self-servis parola sıfırlama (ADR-031) |
-| Q7 | ~~SSH portu?~~ **Cevaplandı (2026-12-03):** host `2222` → container `22` ([ADR-013](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-013)) | git-ssh, kullanıcı remote URL'leri (Faz 5) |
-| Q8 | ~~Yedekleme hedefleri?~~ **Cevaplandı (2026-12-03):** RPO ≤ 1 saat, RTO ≤ 4 saat ([ADR-034](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-034)) | Yedekleme tasarımı (Faz 9–10) |
-| Q5 | Domain adı ve TLS sertifika kaynağı nedir (şirket içi CA mı, kamuya açık CA mı)? | Nginx, Faz 10 |
-| Q6 | Git LFS ihtiyacı var mı? | Storage ve transport (şu an kapsam dışı) |
+| ~~Q1~~ | ~~Will there be personal repositories?~~ **Answered (2026-12-03):** Yes. All repos are private, the owner adds collaborators, administrators see all of them ([ADR-025](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-025), [ADR-026](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-026)). | – |
+| Q1a | ~~Is the company owner `ADMIN` or `AUDITOR`? Who can create a team project?~~ **Answered (2026-12-03):** the company owner is `AUDITOR`, the system administrator is `ADMIN`; project creation is for `ADMIN` and `PROJECT_MANAGER` ([ADR-026](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-026), [ADR-035](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-035)) | RBAC (Phase 3) |
+| Q2 | ~~Identity source?~~ **Answer for Phase 2 (2026-12-03):** local users, no open registration; LDAP/SSO postponed ([ADR-036](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-036)) | AuthModule design |
+| Q3 | What is the estimated number of users and repositories, and the largest repository size? **Phase 4 (2026-12-06):** not known yet; we proceed with default limits, all adjustable with environment variables ([ADR-039](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-039) §8). | Limits, disk and backup plan |
+| Q4 | Can the company SMTP server be used for notifications? | NotificationModule (Phase 9), self-service password reset (ADR-031) |
+| Q7 | ~~SSH port?~~ **Answered (2026-12-03):** host `2222` → container `22` ([ADR-013](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-013)) | git-ssh, user remote URLs (Phase 5) |
+| Q8 | ~~Backup targets?~~ **Answered (2026-12-03):** RPO ≤ 1 hour, RTO ≤ 4 hours ([ADR-034](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-034)) | Backup design (Phases 9–10) |
+| Q5 | What is the domain name and the TLS certificate source (internal company CA or public CA)? | Nginx, Phase 10 |
+| Q6 | Is Git LFS needed? | Storage and transport (currently out of scope) |

@@ -1,111 +1,111 @@
-# Kurulum, Güncelleme ve Secret Rotasyonu (Üretim)
+# Installation, Upgrade and Secret Rotation (Production)
 
-Faz 10 üretim kurulumu. Kararların gerekçesi: [ADR-056](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-056). Yedek, geri yükleme, uzlaştırma ve alarmlar: [RUNBOOK.md](RUNBOOK.md). Felaket kurtarma: [DISASTER_RECOVERY.md](DISASTER_RECOVERY.md).
+Phase 10 production installation. Rationale for the decisions: [ADR-056](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-056). Backup, restore, reconciliation and alerts: [RUNBOOK.md](RUNBOOK.md). Disaster recovery: [DISASTER_RECOVERY.md](DISASTER_RECOVERY.md).
 
-Bu kılavuz yerel staging ortamında (Faz 10 test raporu) ve 2026-12-16'da **boş bir Ubuntu 24.04 sunucusunda** (systemd, Docker'ın kendi deposundan Docker Engine) harfiyen uygulanarak denendi: kurulum, güvenlik duvarı, systemd yedeği, `chattr`, güncelleme ve ikinci boş sunucuya felaket kurtarma ([INSTALL_REHEARSAL_2026-12](../development/INSTALL_REHEARSAL_2026-12.md)). Prova sunucusu Docker Desktop'ın Linux sanal makinesinde ayrıcalıklı bir kaptı (arm64); şirket ağı, DNS, gerçek sertifika ve relay yerine benzerleri kullanıldı. Yalnızca bunlara bağlı adımlar **"şirket ağında doğrulanacak"** diye işaretli.
+This guide was tried by following it to the letter in the local staging environment (Phase 10 test report) and on 2026-12-16 on **an empty Ubuntu 24.04 server** (systemd, Docker Engine from Docker's own repository): installation, firewall, systemd backup, `chattr`, upgrade and disaster recovery onto a second empty server ([INSTALL_REHEARSAL_2026-12](../development/INSTALL_REHEARSAL_2026-12.md)). The rehearsal server was a privileged container in Docker Desktop's Linux virtual machine (arm64); stand-ins were used for the company network, DNS, a real certificate and the relay. Only the steps that depend on these are marked **"to be verified on the company network"**.
 
-## 0. Kısaca
+## 0. In short
 
-| Yer | İçerik | Sahibi / izin |
+| Location | Contents | Owner / permissions |
 |---|---|---|
-| `/opt/tayyar` | Sürüm etiketli Git checkout (`git checkout v1.0.0`) | root, `0755` |
-| `/etc/tayyar/tayyar.env` | Ayarlar (secret yok) | root, `0640` |
-| `/etc/tayyar/secrets/` | Secret dosyaları | root, dizin `0700`, dosyalar `0644` |
-| `/etc/tayyar/tls/` | Sertifika zinciri ve anahtar | root, dizin `0700`, dosyalar `0644` |
-| `/var/lib/tayyar/audit/` | Audit çapa dosyası (`anchors.jsonl`) | `10001:10001`, `0700` |
-| `/var/backups/tayyar/` | Şifreli yedekler | `10001:10001`, `0700` |
+| `/opt/tayyar` | Git checkout at a version tag (`git checkout v1.0.0`) | root, `0755` |
+| `/etc/tayyar/tayyar.env` | Settings (no secrets) | root, `0640` |
+| `/etc/tayyar/secrets/` | Secret files | root, directory `0700`, files `0644` |
+| `/etc/tayyar/tls/` | Certificate chain and key | root, directory `0700`, files `0644` |
+| `/var/lib/tayyar/audit/` | Audit anchor file (`anchors.jsonl`) | `10001:10001`, `0700` |
+| `/var/backups/tayyar/` | Encrypted backups | `10001:10001`, `0700` |
 
-Secret dosyalarının `0644` olmasının nedeni: Compose dosyaları olduğu gibi bağlar ve konteynerler root olmayan kullanıcılarla çalışır (PostgreSQL 70, Nginx 101, uygulama 10001). Dosyaları koruyan, `0700` olan üst dizindir.
+Why the secret files are `0644`: Compose mounts the files as they are, and the containers run as non-root users (PostgreSQL 70, Nginx 101, application 10001). What protects the files is the parent directory, which is `0700`.
 
-Bu belgede kısalık için:
+For brevity in this document:
 
 ```bash
 dc() { docker compose -p tayyar --env-file /etc/tayyar/tayyar.env -f /opt/tayyar/docker-compose.prod.yml "$@"; }
-TAYYAR_VERSION=$(. /etc/tayyar/tayyar.env; echo "$TAYYAR_VERSION")     # imaj etiketi
+TAYYAR_VERSION=$(. /etc/tayyar/tayyar.env; echo "$TAYYAR_VERSION")     # image tag
 ```
 
-## 1. Önkoşullar
+## 1. Prerequisites
 
-- Linux sunucu (x86_64 veya arm64), Docker Engine 27+ ve Compose v2.24+. Saat eşitlemesi açık (TOTP 30 saniyelik pencere kullanır).
-- Şirket ağından veya VPN'den erişilen bir IP, bir DNS adı (ör. `git.sirket.local`) ve bu ad için sertifika (şirket CA'sı veya kurumsal sertifika).
-- SMTP relay adresi (TLS'li; STARTTLS 587 veya 465).
-- Disk: Git storage ve PostgreSQL için ayrı izlenen bir bölüm önerilir. Disk %80'de uyarı, %90'da kritik alarm gelir.
-- Sunucuda Node.js gerekmez; yardımcı komutlar API imajının içindeki Node ile çalıştırılır (aşağıda).
+- A Linux server (x86_64 or arm64), Docker Engine 27+ and Compose v2.24+. Time synchronization on (TOTP uses a 30-second window).
+- An IP reachable from the company network or VPN, a DNS name (e.g. `git.sirket.local`) and a certificate for this name (company CA or corporate certificate).
+- An SMTP relay address (with TLS; STARTTLS 587 or 465).
+- Disk: a separately monitored partition for Git storage and PostgreSQL is recommended. A warning comes at 80% disk usage, a critical alert at 90%.
+- The server does not need Node.js; helper commands run with the Node inside the API image (below).
 
-## 2. Dizinler ve checkout
+## 2. Directories and checkout
 
 ```bash
-git clone <şirket Git sunucusundaki depo> /opt/tayyar
-cd /opt/tayyar && git checkout v1.0.0            # sürüm etiketi (ilki canlıya çıkışta oluşturulur)
+git clone <repository on the company Git server> /opt/tayyar
+cd /opt/tayyar && git checkout v1.0.0            # version tag (the first one is created at go-live)
 install -d -m 0700 /etc/tayyar/secrets /etc/tayyar/tls
 install -d -m 0700 -o 10001 -g 10001 /var/lib/tayyar/audit /var/backups/tayyar
 install -m 0640 infrastructure/production/tayyar.env.example /etc/tayyar/tayyar.env
 ```
 
-`/etc/tayyar/tayyar.env` dosyasını doldurun: `TAYYAR_VERSION` (sürüm etiketi), `APP_ORIGINS` (kullanıcıların açtığı adres, tam olarak), `GIT_SSH_URL`, SMTP ayarları, gerekiyorsa `NGINX_ALLOWLIST`. Dosyada secret yoktur.
+Fill in `/etc/tayyar/tayyar.env`: `TAYYAR_VERSION` (version tag), `APP_ORIGINS` (the address users open, exactly), `GIT_SSH_URL`, SMTP settings, and `NGINX_ALLOWLIST` if needed. The file contains no secrets.
 
-## 3. Güvenlik duvarı
+## 3. Firewall
 
-Erişim kısıtı ağ düzeyindedir (ADR-056 §3). Docker yayınladığı portları kendi zincirleriyle açar ve `INPUT` zincirindeki (ufw, firewalld) kurallar bu portlara **uygulanmaz**. Bu yüzden kurallar Docker'ın bunun için ayırdığı `DOCKER-USER` zincirine yazılır.
+Access is restricted at the network level (ADR-056 §3). Docker opens the ports it publishes with its own chains, and rules in the `INPUT` chain (ufw, firewalld) **do not apply** to these ports. That is why the rules are written to the `DOCKER-USER` chain, which Docker reserves for this purpose.
 
-Yayınlanan portlar: 443 (HTTPS), 80 (yalnızca HTTPS'e yönlendirir), 2222 (Git SSH). PostgreSQL ve iç API hiçbir porta yayınlanmaz.
+Published ports: 443 (HTTPS), 80 (only redirects to HTTPS), 2222 (Git SSH). PostgreSQL and the internal API are not published on any port.
 
-Kurallar `infrastructure/firewall/tayyar-firewall.sh`'tedir (her kuralın gerekçesi betikte). `iptables` kuralları yeniden başlatmada kaybolur. Bu yüzden betiği bir systemd birimi her açılışta **Docker başlamadan önce** çalıştırır; yayınlanan portlar hiçbir an kuralsız açık kalmaz. Docker, bulduğu `DOCKER-USER` zincirine dokunmaz. Ayarlar bozuksa betik hiçbir kuralı değiştirmeden reddeder ve Docker başlamaz: sistem korumasız açılmaktansa kapalı kalır.
+The rules are in `infrastructure/firewall/tayyar-firewall.sh` (the rationale for each rule is in the script). `iptables` rules are lost on reboot. That is why a systemd unit runs the script on every boot **before Docker starts**; the published ports are never open without rules, not even for a moment. Docker does not touch a `DOCKER-USER` chain it finds. If the settings are broken, the script refuses without changing any rule and Docker does not start: the system stays closed rather than starting unprotected.
 
 ```bash
 install -m 0644 infrastructure/firewall/firewall.env.example /etc/tayyar/firewall.env
-# /etc/tayyar/firewall.env: EXT (dış arayüz), ALLOW (şirket ve VPN ağları),
-# RELAY ve RELAY_PORT (SMTP relay'i), gerekiyorsa CI_PROXY (CI vekili, ADRES:PORT)
+# /etc/tayyar/firewall.env: EXT (external interface), ALLOW (company and VPN networks),
+# RELAY and RELAY_PORT (the SMTP relay), CI_PROXY if needed (CI proxy, ADDRESS:PORT)
 cp infrastructure/systemd/tayyar-firewall.service /etc/systemd/system/
 systemctl daemon-reload && systemctl enable --now tayyar-firewall.service
-iptables -S DOCKER-USER                   # kontrol
+iptables -S DOCKER-USER                   # check
 ```
 
-Kurallar özetle:
+The rules in summary:
 
-1. Yayınlanan portlara yalnızca `ALLOW` ağları erişir.
-2. SMTP çıkış ağı (`tayyar-smtp`) yalnızca relay'e çıkar.
-3. Dışa açık ağ (`tayyar-edge`: Nginx, git-ssh) bağlantı alır, başlatmaz.
-4. CI işleri (`tayyar-ci`) internete çıkar; özel ağlara, link-local/metadata adreslerine ve sunucunun kendisine çıkamaz. Kurumsal vekil iç ağdaysa (`CI_HTTP_PROXY`) yalnızca ona izin verilir (`CI_PROXY`).
+1. Only the `ALLOW` networks reach the published ports.
+2. The SMTP egress network (`tayyar-smtp`) goes out only to the relay.
+3. The externally exposed network (`tayyar-edge`: Nginx, git-ssh) accepts connections but does not initiate them.
+4. CI jobs (`tayyar-ci`) go out to the internet; they cannot reach private networks, link-local/metadata addresses or the server itself. If the corporate proxy is on the internal network (`CI_HTTP_PROXY`), only it is allowed (`CI_PROXY`).
 
-Ayar değişikliğinden sonra `systemctl restart tayyar-firewall` yeterlidir. Docker'ı yeniden başlatmanız gerekmez; betik zinciri baştan kurar.
+After a settings change, `systemctl restart tayyar-firewall` is enough. You do not need to restart Docker; the script rebuilds the chain from scratch.
 
-Prova sunucusunda (2026-12-16) bu birimle şunlar denendi:
+On the rehearsal server (2026-12-16) the following was tried with this unit:
 
-- Yeniden başlatmadan sonra kurallar Docker'dan önce geldi.
-- `systemctl restart docker` kuralları silmedi.
-- Bozuk bir `ALLOW` satırı (içine kabuk komutu yazılmış) çalıştırılmadan reddedildi ve Docker başlamadı.
+- After a reboot the rules came before Docker.
+- `systemctl restart docker` did not delete the rules.
+- A broken `ALLOW` line (with a shell command written into it) was refused without being executed, and Docker did not start.
 
-Trafiğe etkisi ölçüldü:
+The effect on traffic was measured:
 
-- İzinli adres ve SSH erişti; listede olmayan adres zaman aşımına uğradı.
-- API yalnızca relay'in portuna çıkabildi; relay'in başka portu ve internet kapalıydı.
-- Nginx dışarıya bağlantı başlatamadı.
-- CI işi npm kayıt defterine ulaştı; relay'e (özel ağ), sunucunun kendisine ve metadata adresine ulaşamadı.
-- İmaj derlemesi ve duman testi kurallar açıkken çalıştı.
+- The allowed address and SSH got through; an address not on the list timed out.
+- The API could only go out to the relay's port; the relay's other ports and the internet were closed.
+- Nginx could not initiate outbound connections.
+- A CI job reached the npm registry; it could not reach the relay (private network), the server itself or the metadata address.
+- Image builds and the smoke test worked with the rules on.
 
-**Şirket ağında doğrulanacak:** aynı denemeler gerçek şirket ve VPN aralıklarıyla.
+**To be verified on the company network:** the same tests with the real company and VPN ranges.
 
-IPv6 açıksa aynı kurallar `ip6tables` ile yazılmalıdır; betik yalnızca IPv4'ü kapsar. Docker köprü ağlarında IPv6 varsayılan olarak kapalıdır.
+If IPv6 is enabled, the same rules must be written with `ip6tables`; the script covers only IPv4. IPv6 is off by default on Docker bridge networks.
 
-Doğrulama:
+Verification:
 
-- Şirket ağı dışındaki bir adresten `curl -m 5 https://git.sirket.local` zaman aşımına uğramalı; içeriden çalışmalı.
-- `docker compose exec`'le değil, API'nin kendi denemesiyle: yönetim panelinde **E-posta → Test e-postası** gitmeli. Relay dışı bir adrese bağlantı `ETIMEDOUT` vermeli (örnek: relay'i geçici olarak yanlış IP'ye çevirip test e-postası; sonra geri alın).
+- From an address outside the company network, `curl -m 5 https://git.sirket.local` must time out; from inside it must work.
+- Not with `docker compose exec`, but with the API's own test: in the admin panel, **Email → Send me a test email** must go through. A connection to an address other than the relay must give `ETIMEDOUT` (example: temporarily point the relay to a wrong IP and send a test email; then revert).
 
-İkinci savunma hattı (isteğe bağlı): `infrastructure/nginx/allowlist.example.conf`'u kopyalayın, ağları yazın, `NGINX_ALLOWLIST=/etc/tayyar/allowlist.conf`. Liste dışındaki istemci `403` alır.
+Second line of defense (optional): copy `infrastructure/nginx/allowlist.example.conf`, write the networks, set `NGINX_ALLOWLIST=/etc/tayyar/allowlist.conf`. A client outside the list gets `403`.
 
-## 4. İmajlar
+## 4. Images
 
-Kayıt defteri yok; imajlar sunucuda derlenir (ADR-056 §10). Temel imajlar digest ile sabittir.
+There is no registry; images are built on the server (ADR-056 §10). Base images are pinned by digest.
 
 ```bash
 cd /opt/tayyar && dc build
 ```
 
-## 5. Secret'lar ve sertifika
+## 5. Secrets and certificate
 
-Secret dosyalarını oluşturun (API imajındaki Node ile; dosyalar varsa dokunulmaz, ikinci çalıştırma hiçbir anahtarı değiştirmez):
+Create the secret files (with the Node in the API image; existing files are not touched, a second run changes no key):
 
 ```bash
 docker run --rm --user 0 --network none \
@@ -114,131 +114,134 @@ docker run --rm --user 0 --network none \
   /s/deploy.mjs secrets --dir /out --db tayyar
 ```
 
-Oluşanlar: PostgreSQL parolaları ve bağlantı adresleri, `mfa_encryption_key`, `git_ssh_internal_token`, `ci_runner_token` (API ile CI çalıştırıcısı arasında), `backup_encryption_key`, boş `smtp_password` ve boş `mfa_previous_encryption_key`. Relay oturum istiyorsa parolayı `smtp_password`'e yazın (`printf '%s' '…' > …` değil, bir düzenleyiciyle; kabuk geçmişine düşmesin) ve `SMTP_USER`'ı ayarlayın. Boş `smtp_password` "oturum yok" demektir. Diğer boş secret dosyaları hatadır.
+Created: PostgreSQL passwords and connection URLs, `mfa_encryption_key`, `git_ssh_internal_token`, `ci_runner_token` (between the API and the CI runner), `backup_encryption_key`, an empty `smtp_password` and an empty `mfa_previous_encryption_key`. If the relay requires authentication, write the password to `smtp_password` (with an editor, not with `printf '%s' '…' > …`, so it does not end up in the shell history) and set `SMTP_USER`. An empty `smtp_password` means "no authentication". Other empty secret files are an error.
 
-**`mfa_encryption_key` ve `backup_encryption_key`'in bir kopyasını sunucunun dışında**, erişimi kısıtlı bir yerde (şirket parola kasası) saklayın. MFA anahtarı olmadan kayıtlı doğrulayıcı uygulamaları, yedek anahtarı olmadan yedekler açılamaz.
+**Keep a copy of `mfa_encryption_key` and `backup_encryption_key` outside the server**, in a place with restricted access (the company password vault). Without the MFA key the registered authenticator apps cannot be read; without the backup key the backups cannot be opened.
 
-Sertifika: tam zincir `/etc/tayyar/tls/fullchain.pem`, anahtar `/etc/tayyar/tls/privkey.pem`, ikisi de `0644` (dizin `0700`). Relay'in sertifikası şirket CA'sıyla imzalıysa CA dosyasını `EXTRA_CA_CERTS_FILE` ile verin ve `NODE_EXTRA_CA_CERTS=/run/secrets/extra_ca_certs` yazın; sertifika her zaman doğrulanır, doğrulama kapatılamaz.
+Certificate: the full chain in `/etc/tayyar/tls/fullchain.pem`, the key in `/etc/tayyar/tls/privkey.pem`, both `0644` (directory `0700`). If the relay's certificate is signed by the company CA, provide the CA file with `EXTRA_CA_CERTS_FILE` and set `NODE_EXTRA_CA_CERTS=/run/secrets/extra_ca_certs`; the certificate is always verified, and verification cannot be turned off.
 
-## 6. İlk başlatma
+## 6. First start
 
 ```bash
 dc up -d --wait
 ```
 
-Sıra: PostgreSQL (ilk açılışta rolleri ve veritabanını kurar), `migrate` (`tayyar_migrator` ile `prisma migrate deploy`, sonra çıkar), API (DDL yetkisi olmadan), `git-ssh`, CI çalıştırıcısı (`runner`, §11), web, Nginx. `dc ps` hepsini `healthy` göstermeli; `migrate` `Exited (0)`.
+Order: PostgreSQL (sets up the roles and the database on first start), `migrate` (`prisma migrate deploy` as `tayyar_migrator`, then exits), API (without DDL privileges), `git-ssh`, CI runner (`runner`, §11), web, Nginx. `dc ps` must show all of them as `healthy`; `migrate` as `Exited (0)`.
 
-İlk ADMIN (etkinleştirme bağlantısı bu terminale bir kez yazılır):
+The first ADMIN (the activation link is printed to this terminal once):
 
 ```bash
 dc run --rm admin-create --username yonetici --email yonetici@sirket.com.tr --name "Ad Soyad"
 ```
 
-Bağlantıyı açıp parolayı belirleyin. İki adımlı doğrulama şimdilik kapalıdır ([ADR-061](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-061)); ortam dosyasında `MFA_ENABLED=true` ise ilk girişte MFA kurulur. Komut, ACTIVE bir ADMIN varken reddeder.
+Open the link and set the password. Two-factor authentication is off for now ([ADR-061](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-061)); if `MFA_ENABLED=true` is in the environment file, MFA is set up on the first login. The command refuses while an ACTIVE ADMIN exists.
 
-## 7. Kurulum sonrası
+## 7. After installation
 
-1. **Audit çapa dosyası.** API audit zincirinin çapalarını `/var/lib/tayyar/audit/anchors.jsonl`'a ekler. İlk çapadan sonra (`dc logs api | grep -i anchor` veya dosyanın oluştuğunu görün) yalnızca eklemeye açın: `chattr +a /var/lib/tayyar/audit/anchors.jsonl`. Böylece konteyner ele geçirilse de geçmiş çapalar silinemez ve üzerine yazılamaz (prova sunucusunda denendi: API eklemeye devam eder; üzerine yazma ve silme, API kabının içinden de, `Operation not permitted`). Dosyayı ayrıca sunucu dışına kopyalayın.
-2. **Gece yedeği.** `infrastructure/systemd/tayyar-backup.{service,timer}`'ı `/etc/systemd/system/`'e kopyalayın, `WorkingDirectory` ve ortam dosyası yolunu kontrol edin, `systemctl daemon-reload && systemctl enable --now tayyar-backup.timer`. Yedek dizinini sunucu dışına kopyalamak sunucu yedeğinin işidir (3-2-1).
-3. **SSH host anahtarları.** Yedekte yoktur (ADR-056 §14). Bir kez sunucu dışına alın; felaket sonrası geri konursa kullanıcılar host anahtarı uyarısı almaz:
+1. **Audit anchor file.** The API appends the anchors of the audit chain to `/var/lib/tayyar/audit/anchors.jsonl`. After the first anchor (check `dc logs api | grep -i anchor` or see that the file has been created), make it append-only: `chattr +a /var/lib/tayyar/audit/anchors.jsonl`. This way, even if the container is compromised, past anchors cannot be deleted or overwritten (tried on the rehearsal server: the API keeps appending; overwriting and deleting give `Operation not permitted`, also from inside the API container). Also copy the file off the server.
+2. **Nightly backup.** Copy `infrastructure/systemd/tayyar-backup.{service,timer}` to `/etc/systemd/system/`, check `WorkingDirectory` and the environment file path, then `systemctl daemon-reload && systemctl enable --now tayyar-backup.timer`. Copying the backup directory off the server is the job of the server backup (3-2-1).
+3. **SSH host keys.** They are not in the backup (ADR-056 §14). Take them off the server once; if they are put back after a disaster, users do not get a host key warning:
 
    ```bash
    docker run --rm --user 0 --network none -v tayyar_git_ssh_host_keys:/k:ro -v /root:/o \
      --entrypoint tar tayyar/git-ssh:"$TAYYAR_VERSION" -C /k -cpf /o/tayyar-ssh-host-keys.tar .
    ```
 
-   Dosyayı MFA ve yedek anahtarının yanına koyun, sunucudan silin. Kullanıcılara parmak izini duyurun: `ssh-keyscan -p 2222 git.sirket.local | ssh-keygen -lf -`.
-4. **Duman testi.** Tarayıcıdan giriş (MFA açıksa kodla); bir proje ve repo oluşturup HTTPS ve SSH ile `clone`/`push`; **Yönetim → Genel bakış**'ta e-posta "açık", alarm yok, yedek yaşı uygun; **E-posta → Test e-postası** gelmeli.
+   Put the file next to the MFA and backup keys, and delete it from the server. Announce the fingerprint to users: `ssh-keyscan -p 2222 git.sirket.local | ssh-keygen -lf -`.
+4. **Language.** Without `TAYYAR_DEFAULT_LOCALE` the interface, e-mails and server messages are English for people who have not chosen a language ([ADR-085](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-085)). A Turkish-speaking team sets `TAYYAR_DEFAULT_LOCALE=tr` in `/etc/tayyar/tayyar.env` before the first start; everyone can still switch in the account menu.
+5. **Smoke test.** Log in from the browser (with a code if MFA is on); create a project and a repository and `clone`/`push` over HTTPS and SSH; under **Administration → Overview** email must be "on", no alerts, backup age acceptable; **Email → Send me a test email** must arrive.
 
-## 8. Güncelleme ve geri dönüş
+## 8. Upgrade and rollback
 
-Migration'lar yalnızca ileri gider. Geri dönüşün güvenli yolu, güncellemeden hemen önce alınan yedektir.
+Migrations only go forward. The safe way to roll back is the backup taken right before the upgrade.
+
+**Upgrading from a version before ADR-085:** the fallback language changed from Turkish to English. If your installation does not set `TAYYAR_DEFAULT_LOCALE`, add `TAYYAR_DEFAULT_LOCALE=tr` to `/etc/tayyar/tayyar.env` before the upgrade to keep Turkish for people who have not chosen a language.
 
 ```bash
-dc run --rm -T backup                         # 1) yedek; çıktıdaki adı not edin
+dc run --rm -T backup                         # 1) backup; note the name in the output
 cd /opt/tayyar && git fetch --tags && git checkout v1.0.1
 sed -i 's/^TAYYAR_VERSION=.*/TAYYAR_VERSION=1.0.1/' /etc/tayyar/tayyar.env
-dc build && dc up -d --wait                   # 2) migrate yeni migration'ları uygular
-dc exec nginx nginx -t && dc exec nginx nginx -s reload   # 3) Nginx ayarını yeniden yükle
+dc build && dc up -d --wait                   # 2) migrate applies the new migrations
+dc exec nginx nginx -t && dc exec nginx nginx -s reload   # 3) reload the Nginx configuration
 ```
 
-3. adım atlanmamalı: Nginx ayar dosyaları konteynere dosya olarak bağlıdır ve Compose, dosyanın içeriği değişince konteyneri yeniden oluşturmaz; yeniden yüklenmeyen Nginx eski ayarla çalışmaya devam eder (kesinti olmaz). 2026-12-23'te geliştirme ortamında görüldü: erişim günlüğünde "Bilgisayarını bağla" kodunu kesen ayar ([ADR-080](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-080)) yeniden yüklemeden önce etkili değildi.
+Step 3 must not be skipped: the Nginx configuration files are mounted into the container as files, and Compose does not recreate the container when a file's contents change; an Nginx that is not reloaded keeps running with the old configuration (no outage). Seen on 2026-12-23 in the development environment: the setting that cuts the "Connect your computer" code out of the access log ([ADR-080](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-080)) did not take effect until the reload.
 
-Sürüm notunda migration yoksa geri dönüş: eski etiketi checkout, `TAYYAR_VERSION`'ı geri al, `dc up -d --wait` (eski imajlar hâlâ yerelde).
+Rollback if the release notes list no migration: check out the old tag, revert `TAYYAR_VERSION`, `dc up -d --wait` (the old images are still local).
 
-Migration varsa geri dönüş: eski sürüme dön, sonra 1. adımdaki yedeği boş bir kuruluma geri yükle ([DISASTER_RECOVERY.md](DISASTER_RECOVERY.md) §3, aynı adımlar). Güncellemeden sonra yapılan yazmalar kaybolur; bu yüzden güncellemeyi duyurulu bir bakım penceresinde yapın.
+Rollback if there is a migration: go back to the old version, then restore the backup from step 1 into an empty installation ([DISASTER_RECOVERY.md](DISASTER_RECOVERY.md) §3, same steps). Writes made after the upgrade are lost; that is why you should upgrade in an announced maintenance window.
 
-## 9. Secret rotasyonu
+## 9. Secret rotation
 
-Genel kural: Compose, bir secret dosyasının **içeriği değişince konteyneri yeniden oluşturmaz**; çalışan konteyner eski değeri tutar. Her değişiklikten sonra o secret'ı kullanan servisleri `--force-recreate` ile yeniden oluşturun. Dosyayı yerinde yazın (aynı yol); izinler `0644` kalsın.
+General rule: Compose **does not recreate the container when the contents of a secret file change**; the running container keeps the old value. After every change, recreate the services that use that secret with `--force-recreate`. Write the file in place (same path); permissions stay `0644`.
 
-| Secret | Kullanan | Adımlar | Staging'de |
+| Secret | Used by | Steps | In staging |
 |---|---|---|---|
-| TLS sertifikası (yenileme) | nginx | Yeni `fullchain.pem`/`privkey.pem`'i yazın; `dc up -d --force-recreate nginx`. Kontrol: `openssl s_client -connect git.sirket.local:443 </dev/null 2>/dev/null \| openssl x509 -noout -enddate` | Denendi: dosya değişince eski sertifika sunulmaya devam etti, `--force-recreate`'ten sonra yenisi |
-| `smtp_password` | api | Dosyayı güncelleyin; `dc up -d --force-recreate api`; Test e-postası | Denenmedi (staging relay'i oturumsuz) |
-| `git_ssh_internal_token` | api, git-ssh | `openssl rand -base64 48 \| tr -d '\n=' \| tr '+/' '-_' > …/git_ssh_internal_token`; `dc up -d --force-recreate api git-ssh`; SSH ile bir `clone` | Denendi: yalnızca `git-ssh` yeniden oluşturulunca SSH `clone` reddedildi, ikisi birden oluşturulunca çalıştı |
-| Uygulama DB parolası (`tayyar_app`) | api | Aşağıda (a) | Denendi: ağ üzerinden eski parola reddedildi, API yeni parolayla `healthy`; PostgreSQL günlüğünde parola yok |
-| Migration DB parolası (`tayyar_migrator`) | migrate, backup, restore, reconcile | Aşağıda (a), `tayyar_migrator` / `migration_database_url` ile; yeniden oluşturulacak sürekli servis yok, sonraki `dc run` yeni değeri okur. Bir `dc run --rm reconcile` ile deneyin | (a) ile aynı yol; ayrıca denenmedi |
-| MFA anahtarı | api, mfa-rekey | Aşağıda (b) | Denendi: k1→k2 `mfa-rekey` ile, k2→k3 girişle; eski anahtar olmadan giriş reddedildi |
-| Yedek anahtarı | backup, restore | Yeni anahtarı yazın; eski anahtarı **eski yedekler için** kasada tutun (saklama süresi, varsayılan 90 gün, dolana kadar). Eski bir yedeği açmak için geri yüklemede eski anahtar dosyası verilir | Denenmedi |
+| TLS certificate (renewal) | nginx | Write the new `fullchain.pem`/`privkey.pem`; `dc up -d --force-recreate nginx`. Check: `openssl s_client -connect git.sirket.local:443 </dev/null 2>/dev/null \| openssl x509 -noout -enddate` | Tried: after the file changed the old certificate kept being served, after `--force-recreate` the new one |
+| `smtp_password` | api | Update the file; `dc up -d --force-recreate api`; test email | Not tried (the staging relay has no authentication) |
+| `git_ssh_internal_token` | api, git-ssh | `openssl rand -base64 48 \| tr -d '\n=' \| tr '+/' '-_' > …/git_ssh_internal_token`; `dc up -d --force-recreate api git-ssh`; one `clone` over SSH | Tried: with only `git-ssh` recreated, SSH `clone` was refused; with both recreated it worked |
+| Application DB password (`tayyar_app`) | api | See (a) below | Tried: the old password was refused over the network, the API was `healthy` with the new password; no password in the PostgreSQL log |
+| Migration DB password (`tayyar_migrator`) | migrate, backup, restore, reconcile | See (a) below, with `tayyar_migrator` / `migration_database_url`; there is no long-running service to recreate, the next `dc run` reads the new value. Test with a `dc run --rm reconcile` | Same path as (a); not tried separately |
+| MFA key | api, mfa-rekey | See (b) below | Tried: k1→k2 with `mfa-rekey`, k2→k3 through logins; without the old key the login was refused |
+| Backup key | backup, restore | Write the new key; keep the old key in the vault **for the old backups** (until the retention period, default 90 days, ends). To open an old backup, the old key file is given to the restore | Not tried |
 
-**(a) PostgreSQL rol parolası.** Parola hiçbir komut satırına ve günlüğe girmesin diye `psql`'in `\password` komutu kullanılır (parolayı istemcide SCRAM ile özetleyip gönderir):
+**(a) PostgreSQL role password.** So that the password never enters a command line or a log, `psql`'s `\password` command is used (it hashes the password with SCRAM on the client and sends that):
 
 ```bash
 umask 022
 openssl rand -hex 32 > /etc/tayyar/secrets/tayyar_app_password.new
-dc exec postgres psql -U tayyar -d tayyar -c '\password tayyar_app'    # iki kez yapıştırın: .new dosyasının içeriği
+dc exec postgres psql -U tayyar -d tayyar -c '\password tayyar_app'    # paste twice: the contents of the .new file
 mv /etc/tayyar/secrets/tayyar_app_password.new /etc/tayyar/secrets/tayyar_app_password
-# database_url dosyasında parolayı aynı değerle değiştirin (bir düzenleyiciyle)
+# in the database_url file, replace the password with the same value (with an editor)
 dc up -d --force-recreate api
 ```
 
-`dc ps` API'yi `healthy` göstermeli. Eski parolayla ağ üzerinden bağlantı artık reddedilir. (Konteynerin içinden `127.0.0.1`'e yapılan bağlantılar resmî PostgreSQL imajında parolasız `trust`'tır; deneme oradan yapılırsa yanlış sonuç verir.) Rol parolası dosyası (`tayyar_app_password`) yalnızca ilk kurulumda (boş veritabanı) okunur; güncel tutulması yeniden kurulum içindir.
+`dc ps` must show the API as `healthy`. A network connection with the old password is now refused. (Connections to `127.0.0.1` from inside the container are passwordless `trust` in the official PostgreSQL image; a test from there gives a false result.) The role password file (`tayyar_app_password`) is read only on the first installation (empty database); keeping it current is for a reinstallation.
 
-**(b) MFA şifreleme anahtarı** (ADR-056 §12). Anahtar değişirken eski anahtar bir süre okunur; kullanıcılar bir şey fark etmez:
+**(b) MFA encryption key** (ADR-056 §12). While the key changes, the old key is still read for a while; users notice nothing:
 
-1. Eski anahtarı `mfa_previous_encryption_key` dosyasına kopyalayın. Ortam dosyasında `MFA_PREVIOUS_ENCRYPTION_KEY_ID` = eski kimlik (ör. `k1`), `MFA_ENCRYPTION_KEY_ID` = yeni kimlik (ör. `k2`).
-2. Yeni anahtar: `openssl rand -base64 32 > /etc/tayyar/secrets/mfa_encryption_key`. Yeni anahtarı kasaya koyun (eskisini henüz silmeyin).
-3. `dc up -d --force-recreate api`. Giriş yapan kullanıcıların secret'ı yeni anahtara geçer.
-4. `dc run --rm mfa-rekey`: kalanların hepsini taşır, audit'e `system.mfa.rekeyed` yazar. Çıktı `no secret left under another key` ise:
-5. `mfa_previous_encryption_key` dosyasını boşaltın (`: > …`), `MFA_PREVIOUS_ENCRYPTION_KEY_ID=` boş, `dc up -d --force-recreate api`. Eski anahtarı kasadan, yedek saklama süresi dolunca silin (o tarihe kadarki yedeklerdeki MFA secret'ları eski anahtarla şifrelidir).
+1. Copy the old key to the `mfa_previous_encryption_key` file. In the environment file, `MFA_PREVIOUS_ENCRYPTION_KEY_ID` = the old ID (e.g. `k1`), `MFA_ENCRYPTION_KEY_ID` = the new ID (e.g. `k2`).
+2. New key: `openssl rand -base64 32 > /etc/tayyar/secrets/mfa_encryption_key`. Put the new key in the vault (do not delete the old one yet).
+3. `dc up -d --force-recreate api`. The secrets of users who log in move to the new key.
+4. `dc run --rm mfa-rekey`: moves all the remaining ones and writes `system.mfa.rekeyed` to the audit log. If the output is `no secret left under another key`:
+5. Empty the `mfa_previous_encryption_key` file (`: > …`), set `MFA_PREVIOUS_ENCRYPTION_KEY_ID=` empty, `dc up -d --force-recreate api`. Delete the old key from the vault when the backup retention period ends (the MFA secrets in backups up to that date are encrypted with the old key).
 
-Bilinmeyen bir anahtar kimliğiyle şifreli secret okunamaz ve o kullanıcının MFA adımı `500` ile reddedilir (fail closed; API günlüğünde `MFA secret encrypted with unknown key id …`, anahtarın kendisi yazılmaz). `mfa-rekey` bunları sayar ve `1` ile çıkar. Çoğunlukla yanlış anahtar dosyasıdır: doğru anahtarı geri koymak düzeltir. Anahtar gerçekten kayıpsa o kullanıcıların MFA'sı yönetim panelinden sıfırlanır.
+A secret encrypted with an unknown key ID cannot be read, and that user's MFA step is refused with `500` (fail closed; `MFA secret encrypted with unknown key id …` in the API log, the key itself is not written). `mfa-rekey` counts these and exits with `1`. Usually it is the wrong key file: putting the right key back fixes it. If the key is really lost, those users' MFA is reset from the admin panel.
 
-## 10. Sorun giderme
+## 10. Troubleshooting
 
-- **`migrate` Exited (1):** `dc logs migrate`. API başlamaz (bağımlılık). Migration'ı düzeltip `dc up -d --wait`.
-- **API `unhealthy`, günlükte `config:`:** yapılandırma hatası; mesaj hangi değişkenin yanlış olduğunu söyler, değeri yazmaz.
-- **`SMTP_PASSWORD: … is empty` değil ama e-posta gitmiyor:** **Yönetim → E-posta**'daki son hata. `ESOCKET`/sertifika hatası çoğunlukla eksik `EXTRA_CA_CERTS_FILE`'dır.
-- **Secret değiştirdim, etkisi yok:** `--force-recreate` (yukarıdaki genel kural).
+- **`migrate` Exited (1):** `dc logs migrate`. The API does not start (dependency). Fix the migration, then `dc up -d --wait`.
+- **API `unhealthy`, `config:` in the log:** a configuration error; the message says which variable is wrong, without writing its value.
+- **No `SMTP_PASSWORD: … is empty`, but email is not sent:** the last error under **Administration → Email**. An `ESOCKET`/certificate error is usually a missing `EXTRA_CA_CERTS_FILE`.
+- **I changed a secret, nothing happened:** `--force-recreate` (the general rule above).
 
-## 11. CI çalıştırıcısı (Faz 12, ADR-060)
+## 11. CI runner (Phase 12, ADR-060)
 
-`runner` servisi her işi kullan-at bir konteynerde çalıştırır. Docker soketi yalnızca ona bağlanır; API'ye ve diğer servislere verilmez.
+The `runner` service runs every job in a throw-away container. The Docker socket is mounted only into it; it is not given to the API or the other services.
 
-- **Soket grubu:** runner root değildir (UID 10001); soketi okuyabilmesi için soketin grubu verilir: env dosyasında `DOCKER_SOCKET_GID=$(stat -c %g /var/run/docker.sock)`.
-- **Ayarlar (env dosyası):** `CI_RUNNER_MAX_JOBS` (eşzamanlı iş, varsayılan 2), `CI_RUNNER_NAME`, `CI_HTTP_PROXY` ve `CI_NO_PROXY` (işlerin internete kurumsal vekil üzerinden çıkması gerekiyorsa), `CI_JOB_RUNTIME` (aşağıda), `CI_JOB_DISK_MB` (bir işin kabına yazabileceği en çok veri, varsayılan 10 240 = 10 GB; kullanım 15 saniyede bir ölçülür ve aşan iş durdurulur; çok hızlı yazan bir iş bu arada sınırı biraz geçebilir. Gerekçe: kaplar veritabanı ve repolarla aynı diski kullanır). Diğer iş sınırları kodda sabittir: 4 GB bellek, 2 CPU, 1 024 süreç, işin süresi (en çok 60 dk). İşin logu 4 MB'ta kesilir; fazlası runner'da da tutulmaz. Docker'ın veri dizinini (`/var/lib/docker`) ayrı bir bölüme almak yine de önerilir: sınır, aynı anda çalışan iş sayısı kadar katlanır.
-- **İnternet erişimi (açık soru Q9):** işler `npm ci`/`pip install` için paket depolarına, Docker imaj kayıt defterine ulaşmalıdır. Sunucunun internet erişimi yoksa bir vekil (`CI_HTTP_PROXY`) veya yerel ayna gerekir; imajlar önceden `docker pull` ile indirilebilir (runner, yerelde olan imajı yeniden çekmez).
-- **İmajlar:** yalnızca **Yönetim → CI** sayfasındaki izin listesindeki imajlar çalışır (varsayılan `node:20/22/24`, `python:3.12/3.13` ve `-slim`/`-alpine` biçimleri).
-- **Doğrulama:** **Yönetim → CI** runner'ı "çevrimiçi" göstermeli. Bir deneme reposunda `.tayyar/ci.yml` ile şu adım başarısız olmalı (iç ağa ulaşılamaz): `wget -T 5 -q -O- http://api-internal:3101 || echo engelli`; `wget -T 5 -q -O- http://10.0.0.1 || echo engelli` (şirket ağından bir adres). Çıktıda `engelli` görünmeli.
-- **Kalan risk ve ayrı sanal makine:** Docker soketi sunucuda root yetkisine eşdeğerdir; bir konteynerden kaçış sunucuyu ele geçirir. Yük veya risk arttığında runner ayrı bir sanal makineye taşınır: aynı imaj ve `ci_runner_token`; API'nin iç dinleyicisi o makineye özel bir ağ üzerinden ve yalnızca onun adresine açılır (bu açma ayrı bir ADR ile yapılır). Ek yalıtım için host'a gVisor kurulup `CI_JOB_RUNTIME=runsc` verilebilir (işler biraz yavaşlar).
-- **Alarm:** 15 dakikadan uzun süredir sırada iş varken hiçbir runner çevrimiçi değilse ADMIN'lere "CI çalıştırıcısı yok" uyarısı gider (Yönetim → Genel bakış → Alarmlar); runner yeniden bağlanınca kapanır.
-- **Durdurma:** `dc stop runner` çalışan işleri "Çalıştırıcı durduruldu" hatasıyla bitirir; sıradaki işler bekler. Bir gün içinde alınmayan iş hatayla biter.
+- **Socket group:** the runner is not root (UID 10001); so that it can read the socket, it is given the socket's group: in the env file, `DOCKER_SOCKET_GID=$(stat -c %g /var/run/docker.sock)`.
+- **Settings (env file):** `CI_RUNNER_MAX_JOBS` (concurrent jobs, default 2), `CI_RUNNER_NAME`, `CI_HTTP_PROXY` and `CI_NO_PROXY` (if jobs must reach the internet through a corporate proxy), `CI_JOB_RUNTIME` (below), `CI_JOB_DISK_MB` (the most data a job may write to its container, default 10 240 = 10 GB; usage is measured every 15 seconds and a job that exceeds it is stopped; a job that writes very fast may go a little over the limit in between. Rationale: the containers use the same disk as the database and the repositories). The other job limits are fixed in the code: 4 GB memory, 2 CPUs, 1 024 processes, the job's duration (at most 60 min). A job's log is cut at 4 MB; the rest is not kept on the runner either. Moving Docker's data directory (`/var/lib/docker`) to a separate partition is still recommended: the limit multiplies by the number of jobs running at the same time.
+- **Internet access (open question Q9):** jobs must reach package registries for `npm ci`/`pip install`, and the Docker image registry. If the server has no internet access, a proxy (`CI_HTTP_PROXY`) or a local mirror is needed; images can be downloaded in advance with `docker pull` (the runner does not pull again an image that is present locally).
+- **Images:** only images on the allow list on the **Administration → CI** page run (default `node:20/22/24`, `python:3.12/3.13` and their `-slim`/`-alpine` variants).
+- **Verification:** **Administration → CI** must show the runner as "online". In a test repository with `.tayyar/ci.yml`, this step must fail (the internal network is unreachable): `wget -T 5 -q -O- http://api-internal:3101 || echo engelli`; `wget -T 5 -q -O- http://10.0.0.1 || echo engelli` (an address on the company network). `engelli` ("blocked") must appear in the output.
+- **Residual risk and a separate virtual machine:** the Docker socket is equivalent to root on the server; an escape from a container takes over the server. When load or risk grows, the runner moves to a separate virtual machine: the same image and `ci_runner_token`; the API's internal listener is opened to that machine over a private network and only to its address (this opening is done with a separate ADR). For extra isolation, gVisor can be installed on the host and `CI_JOB_RUNTIME=runsc` set (jobs get a little slower).
+- **Alert:** if jobs have been waiting in the queue for more than 15 minutes and no runner is online, ADMINs get a "No CI runner" alert (Administration → Overview → Alerts); it closes when a runner reconnects.
+- **Stopping:** `dc stop runner` ends running jobs with the error "The runner stopped; the job was interrupted."; queued jobs wait. A job not picked up within a day ends with an error.
 
 
-## 12. Pages (Faz 15, ADR-066)
+## 12. Pages (Phase 15, ADR-066)
 
-Repodaki statik siteler kendi adreslerinde yayınlanır: `https://<etiket>.<PAGES_DOMAIN>`, PR önizlemeleri `https://<etiket>--pr-<numara>.<PAGES_DOMAIN>`. Sitelerin JavaScript'i uygulamanın oturumuna ulaşamasın diye her site **ayrı bir ana bilgisayar adında** çalışır; bu yüzden aşağıdaki DNS ve sertifika adımları zorunludur. `PAGES_DOMAIN` boşsa özellik kapalıdır (ayarlarda "Bu sunucuda Pages yapılandırılmamış" görünür).
+Static sites from repositories are published at their own addresses: `https://<label>.<PAGES_DOMAIN>`, pull request previews at `https://<label>--pr-<number>.<PAGES_DOMAIN>`. So that a site's JavaScript cannot reach the application's session, every site runs on **a separate host name**; that is why the DNS and certificate steps below are mandatory. If `PAGES_DOMAIN` is empty, the feature is off (the settings show "Pages is not configured on this server").
 
-- **Alan adı seçimi:** Mümkünse uygulamadan **ayrı bir kayıtlı alan adı** seçin (ör. `sirket-pages.local`); uygulamanın alt alan adı (ör. `pages.git.sirket.local`) da çalışır, ama o zaman site JS'i ana alana zararsız çerezler bırakabilir. Uygulamanın adresi `PAGES_DOMAIN`'in altında olamaz (API başlamaz).
-- **DNS:** `*.<PAGES_DOMAIN>` için sunucunun adresine giden joker kayıt (şirket DNS'i).
-- **Sertifika:** `*.<PAGES_DOMAIN>` için joker sertifika; env dosyasında `PAGES_TLS_CERT_FILE` ve `PAGES_TLS_KEY_FILE` (izinler ana sertifikadaki gibi). Verilmezse ana sertifika kullanılır; o zaman SAN'ında joker ad bulunmalıdır.
-- **Env dosyası:** `PAGES_DOMAIN=sirket-pages.local`. İsteğe bağlı: `PAGES_PORT` (HTTPS 443 dışında yayınlanıyorsa, ör. staging'de `8443`), `PAGES_MAX_SITE_BYTES` (varsayılan 200 MB), `PAGES_MAX_FILES` (varsayılan 20 000). Nginx site bloğunu başlarken `PAGES_DOMAIN`'den üretir (`infrastructure/nginx/templates/pages.prod.conf.template`); değişiklikten sonra `dc up -d --wait`.
-- **Disk:** Yayınlar `git_storage` biriminde `pages/` altında durur (site başına son 5 yayın + açık PR önizlemeleri; her biri en çok 200 MB). **Yedeğe girmez** (kaynaktan yeniden üretilir; [DISASTER_RECOVERY](DISASTER_RECOVERY.md) §5).
-- **Doğrulama:**
-  1. Bir deneme reposunda Ayarlar → Pages'i açın (kaynak: dal, klasör `/`); birkaç saniye içinde "Yayında" görünmeli.
-  2. Adres yeni bir sekmede açılınca uygulamaya gidip geri dönmeli ve sayfa görünmeli (giriş el sıkışması).
-  3. Site adresinde `curl -sI https://<etiket>.<PAGES_DOMAIN>/api/v1/user` → `302` (uygulamanın API'si site adında yok); uygulama adresinde `curl -sI https://<uygulama>/_pages/x/` → `404`.
-  4. Tarayıcı geliştirici araçlarında site sekmesinde `__Host-tayyar_session` çerezi **görünmemeli**; yalnızca `__Host-tayyar_pages` olmalı.
-- **Kötüye kullanım:** Bir site uygunsuz içerik yayınlıyorsa sistem ADMIN'i repo üyesi olmadan gerekçeyle durdurur: `PUT /api/v1/admin/repos/<ns>/<repo>/pages {"enabled": false, "reason": "…"}` (audit: `admin.pages_suspended`); site girişleri hemen biter.
-- **Geliştirme yığını:** `http://<etiket>.pages.localhost:8080` (tarayıcılar `*.localhost`'u bu makineye çözer); `STACK_PAGES_DOMAIN=` boş verilirse kapalıdır.
+- **Choosing the domain:** If possible, choose **a separate registered domain** from the application (e.g. `sirket-pages.local`); a subdomain of the application (e.g. `pages.git.sirket.local`) also works, but then a site's JS can leave harmless cookies on the parent domain. The application's address cannot be under `PAGES_DOMAIN` (the API does not start).
+- **DNS:** a wildcard record for `*.<PAGES_DOMAIN>` pointing to the server's address (company DNS).
+- **Certificate:** a wildcard certificate for `*.<PAGES_DOMAIN>`; `PAGES_TLS_CERT_FILE` and `PAGES_TLS_KEY_FILE` in the env file (permissions as for the main certificate). If not given, the main certificate is used; then its SAN must contain the wildcard name.
+- **Env file:** `PAGES_DOMAIN=sirket-pages.local`. Optional: `PAGES_PORT` (if HTTPS is published on a port other than 443, e.g. `8443` in staging), `PAGES_MAX_SITE_BYTES` (default 200 MB), `PAGES_MAX_FILES` (default 20 000). Nginx generates the site block from `PAGES_DOMAIN` at startup (`infrastructure/nginx/templates/pages.prod.conf.template`); after a change, `dc up -d --wait`.
+- **Disk:** Published builds live in the `git_storage` volume under `pages/` (the last 5 builds per site + previews of open pull requests; each at most 200 MB). **They are not in the backup** (they are regenerated from the source; [DISASTER_RECOVERY](DISASTER_RECOVERY.md) §5).
+- **Verification:**
+  1. In a test repository, turn on Settings → Pages (source: Branch, folder `/`); within a few seconds "Live" must appear.
+  2. When the address is opened in a new tab, it must go to the application and come back, and the page must show (login handshake).
+  3. On the site address, `curl -sI https://<label>.<PAGES_DOMAIN>/api/v1/user` → `302` (the application's API does not exist on the site name); on the application address, `curl -sI https://<app>/_pages/x/` → `404`.
+  4. In the browser developer tools, the site tab must **not show** the `__Host-tayyar_session` cookie; only `__Host-tayyar_pages` must be there.
+- **Abuse:** If a site publishes inappropriate content, a system ADMIN stops it with a reason without being a repository member: `PUT /api/v1/admin/repos/<ns>/<repo>/pages {"enabled": false, "reason": "…"}` (audit: `admin.pages_suspended`); site logins end immediately.
+- **Development stack:** `http://<label>.pages.localhost:8080` (browsers resolve `*.localhost` to this machine); if `STACK_PAGES_DOMAIN=` is given empty, it is off.

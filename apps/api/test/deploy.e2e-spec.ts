@@ -49,7 +49,7 @@ function frontProxy(apiPort: number): Server {
   });
 }
 
-/** "Sunucu bağla" (ADR-082): one-time command → install script → the server pulls and reports. Real sh, git and curl. */
+/** "Connect a server" (ADR-082): one-time command → install script → the server pulls and reports. Real sh, git and curl. */
 describe('Deploy targets (e2e)', () => {
   let t: TestApp;
   let proxy: Server;

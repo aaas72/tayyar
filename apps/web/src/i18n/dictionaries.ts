@@ -1,4 +1,4 @@
-import { DEFAULT_LOCALE, type Locale } from "@tayyar/shared";
+import { REFERENCE_LOCALE, type Locale } from "@tayyar/shared";
 import { en } from "./messages/en";
 import { tr, type Messages } from "./messages/tr";
 
@@ -9,9 +9,10 @@ export const DICTIONARIES: Record<Locale, Messages> = { tr, en };
 
 /**
  * The language of code without React context (lib helpers such as
- * messageFor). The provider keeps it in step; tests start from the default.
+ * messageFor). The provider keeps it in step; tests start from the reference
+ * dictionary.
  */
-let current: Locale = DEFAULT_LOCALE;
+let current: Locale = REFERENCE_LOCALE;
 export const currentLocale = (): Locale => current;
 export const currentMessages = (): Messages => DICTIONARIES[current];
 export function syncCurrentLocale(locale: Locale): void {

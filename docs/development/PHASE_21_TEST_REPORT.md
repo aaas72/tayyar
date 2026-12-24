@@ -1,124 +1,124 @@
-# Faz 21 Test Raporu: CODEOWNERS
+# Phase 21 Test Report: CODEOWNERS
 
-> **Tarih:** 2026-12-14 · **Kapsam:** P21-01 – P21-08 ([plan](PHASE_21_IMPLEMENTATION_PLAN.md), [ADR-073](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-073), GitHub issue #8) · **Durum:** Ürün sahibi onayladı (2026-12-14: "Onaylıyorum, #20'deki sıradakine geç")
+> **Date:** 2026-12-14 · **Scope:** P21-01 – P21-08 ([plan](PHASE_21_IMPLEMENTATION_PLAN.md), [ADR-073](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-073), GitHub issue #8) · **Status:** Approved by the product owner (2026-12-14: "approved, move on to the next one in #20")
 
-## 1. Özet
+## 1. Summary
 
-Repodaki `CODEOWNERS` dosyası dosyaların sahiplerini belirliyor. Sahipler PR'a otomatik inceleyen olarak ekleniyor. Dal korumasında açılabilen bir kural, değişen her dosya için sahiplerinden birinin onayını merge'ün şartı yapıyor.
+The `CODEOWNERS` file in a repository defines the owners of files. Owners are added to PRs automatically as reviewers. A rule that can be turned on in branch protection makes approval from one of the owners of every changed file a condition for merge.
 
-- **Dosya:**
-  - Aranan yerler sırayla `.tayyar/CODEOWNERS`, `.github/CODEOWNERS`, `CODEOWNERS`, `docs/CODEOWNERS`; ilk bulunan geçerli.
-  - En çok 64 KiB ve 2 000 satır. Aşan dosyada hiçbir kural uygulanmıyor ve bu bir sorun olarak gösteriliyor.
-  - Her zaman PR'ın **hedef dalından** okunuyor. PR, kendi değiştirdiği `CODEOWNERS` ile kuralı gevşetemiyor.
-- **Desenler:** GitHub ile aynı kurallar; son eşleşen satır geçerli.
-  - `*`, `**`, `?`, baştaki `/` (köke bağlı), sondaki `/` (dizin), `dizin/*` (yalnızca doğrudan çocuklar).
-  - `\` kaçış ve `#` yorum destekleniyor.
-  - `!` ve `[ ]` desteklenmiyor: satır atlanıyor ve sorun olarak gösteriliyor.
-  - Ayrıştırıcı `@tayyar/shared` içinde (`parseCodeOwners`, `ruleFor`).
-- **Sahipler:**
-  - Yalnızca `@kullanıcıadı` kabul ediliyor. E-posta ve `@ekip/ad` "desteklenmeyen sahip" sayılıyor.
-  - Sahip ancak bu depoda `review.approve` yetkisi olan etkin kullanıcıysa geçerli. Yetkisi olmayan ya da var olmayan kullanıcı inceleyen olarak eklenmiyor ve onayı sayılmıyor.
-- **Otomatik inceleyen:** PR açılınca (taslak değilse), taslaktan çıkınca ve kaynak dala push gelince, değişen dosyaların sahipleri ekleniyor.
-  - Yazar ve listede zaten olanlar eklenmiyor. Kimse listeden çıkarılmıyor. İnceleyen sınırı (`PULL_REVIEWER_MAX`) korunuyor.
-  - İşaret: `pull_request_reviewers.is_code_owner`.
-  - Zaman çizelgesi: `code_owners_requested` olayı. Aktörü platform: "Tayyar kod sahiplerinden inceleme istedi: …".
-  - Audit kaydı `pull_request.code_owners_requested`: depo, PR numarası, kullanıcı adları. Dosya içeriği yok.
-  - Bildirim: inceleme isteği (uygulama içi ve e-posta).
-- **Merge kuralı (`require_code_owner_review`):** değişen her dosya için, yazar dışındaki sahiplerinden birinin geçerli onayı gerekiyor.
-  - Onayın geçerliliği dal korumasındaki kurallara göre: eski onayı düşürme dahil, etkin kullanıcı, `review.approve` yetkisi.
-  - Aynı sahiplere sahip dosyalar tek grup; gruptan bir onay yetiyor.
-  - Yazar dışında sahibi olmayan dosya için onay aranmıyor.
-  - Eksikse `409 merge_blocked` ve neden `code_owners`. Gereksinimlerde bekleyen gruplar var: sahipler, dosya sayısı, ilk 5 dosya.
-  - Değişen dosya sayısı 3 000'i aşarsa denetim yapılamıyor (`too_many_files`) ve merge engelleniyor.
-  - Birden çok kural eşleşiyorsa birinin istemesi yetiyor.
-- **Uç noktalar (ikisi de `repository.read`; okuyamayan `404`):**
-  - `GET /api/v1/repos/:ns/:repo/pulls/:number/code-owners`: dosyalar, sahipleri ve onay durumu.
-  - `GET /api/v1/repos/:ns/:repo/code-owners?ref=`: dosyanın yolu ve sorunları, satır numarasıyla.
+- **File:**
+  - Locations searched, in order: `.tayyar/CODEOWNERS`, `.github/CODEOWNERS`, `CODEOWNERS`, `docs/CODEOWNERS`; the first found wins.
+  - At most 64 KiB and 2,000 lines. For a file over the limit no rule is applied and this is shown as a problem.
+  - Always read from the PR's **target branch**. A PR cannot loosen the rule with a `CODEOWNERS` it changed itself.
+- **Patterns:** the same rules as GitHub; the last matching line wins.
+  - `*`, `**`, `?`, a leading `/` (anchored to the root), a trailing `/` (directory), `dir/*` (direct children only).
+  - `\` escaping and `#` comments are supported.
+  - `!` and `[ ]` are not supported: the line is skipped and shown as a problem.
+  - The parser is in `@tayyar/shared` (`parseCodeOwners`, `ruleFor`).
+- **Owners:**
+  - Only `@username` is accepted. Email and `@team/name` count as an "unsupported owner".
+  - An owner is valid only if they are an active user with the `review.approve` permission in this repository. A user without permission or a non-existent user is not added as a reviewer and their approval does not count.
+- **Automatic reviewer:** when a PR is opened (if not a draft), when it leaves draft and when a push arrives on the source branch, the owners of the changed files are added.
+  - The author and people already on the list are not added. Nobody is removed from the list. The reviewer limit (`PULL_REVIEWER_MAX`) is respected.
+  - Marker: `pull_request_reviewers.is_code_owner`.
+  - Timeline: `code_owners_requested` event. Its actor is the platform: "Tayyar requested a review from code owners: …".
+  - Audit record `pull_request.code_owners_requested`: repository, PR number, usernames. No file content.
+  - Notification: review request (in-app and email).
+- **Merge rule (`require_code_owner_review`):** for every changed file, a valid approval from one of its owners other than the author is required.
+  - Approval validity follows the branch protection rules: including dismissal of stale approvals, active user, `review.approve` permission.
+  - Files with the same owners form one group; one approval from the group is enough.
+  - For a file with no owner other than the author, approval is not required.
+  - If missing, `409 merge_blocked` with reason `code_owners`. The requirements list the pending groups: owners, file count, first 5 files.
+  - If the number of changed files exceeds 3,000, the check cannot be done (`too_many_files`) and the merge is blocked.
+  - If several rules match, it is enough for one of them to require it.
+- **Endpoints (both `repository.read`; a user who cannot read gets `404`):**
+  - `GET /api/v1/repos/:ns/:repo/pulls/:number/code-owners`: files, their owners and approval status.
+  - `GET /api/v1/repos/:ns/:repo/code-owners?ref=`: the file's path and its problems, with line numbers.
 - **Git:** `diff --name-only -z --no-renames --no-ext-diff --no-textconv --end-of-options <base> <head>`.
-  - Taşınan dosya eski ve yeni yoluyla sayılıyor.
-  - Ayrıştırılmış dosya commit OID'ine, değişen yollar base/head çiftine göre bellekte önbellekleniyor (200 kayıt).
-- **Arayüz:**
-  - **Koruma formu:** "Kod sahiplerinin onayı gereksin" kutusu, kural özetinde "Kod sahibi onayı".
-  - **Merge kutusu:** "Kod sahibi onayı bekleniyor: a veya b (n dosya: …)", "Kod sahipleri onayladı" ya da "denetlenemedi".
-  - **İnceleyen listesi:** "kod sahibi" etiketi.
-  - **Değişen dosyalar:** dosya başlığında "Kod sahibi: …"; onaylayanın yanında tik.
-  - **`CODEOWNERS` görünümü:** sorunlar satır numarasıyla bir uyarı kutusunda. Başka bir dosya önce geliyorsa "Bu dosya kullanılmıyor".
-  - Kullanıcı adları ve yollar her yerde yalnızca metin.
-- **Modül:** yeni `CodeOwners` alt katmanı PullRequest ve RefUpdates'in altında; ikisi de onu çağırıyor. Kontrol ucu Repositories modülüne bağlı olduğu için ayrı bir modülde (`CodeOwnersApiModule`). Döngü yok.
-- **Veritabanı:**
-  - `protected_branches.require_code_owner_review` ve `pull_request_reviewers.is_code_owner` sütunları eklendi.
-  - `pull_request_events.type` CHECK'ine `code_owners_requested` eklendi.
-  - Tek migration.
-- **Belgeler:** DATABASE_DESIGN, SYSTEM_ARCHITECTURE §5.2 (CodeOwners alt katmanı), SECURITY_ARCHITECTURE (kod sahipleri), GIT_ENGINE_DESIGN (komut tablosu).
+  - A moved file counts with its old and new path.
+  - The parsed file is cached in memory by commit OID, changed paths by base/head pair (200 entries).
+- **UI:**
+  - **Protection form:** a "Require approval from code owners" checkbox, "Code owner approval" in the rule summary.
+  - **Merge box:** "Waiting for code owner approval: a or b (n files: …)", "Code owners approved" or "could not be checked".
+  - **Reviewer list:** "code owner" label.
+  - **Files changed:** "Code owners: …" in the file header; a tick next to the approver.
+  - **`CODEOWNERS` view:** problems with line numbers in a warning box. If another file comes first, "This file is not used".
+  - Usernames and paths are text only everywhere.
+- **Module:** the new `CodeOwners` sublayer is below PullRequest and RefUpdates; both call it. Since the check endpoint depends on the Repositories module, it is in a separate module (`CodeOwnersApiModule`). No cycle.
+- **Database:**
+  - The columns `protected_branches.require_code_owner_review` and `pull_request_reviewers.is_code_owner` were added.
+  - `code_owners_requested` was added to the `pull_request_events.type` CHECK.
+  - A single migration.
+- **Docs:** DATABASE_DESIGN, SYSTEM_ARCHITECTURE §5.2 (CodeOwners sublayer), SECURITY_ARCHITECTURE (code owners), GIT_ENGINE_DESIGN (command table).
 
-Yeni npm bağımlılığı yok.
+No new npm dependency.
 
-| Paket | Test | Sonuç |
+| Package | Tests | Result |
 |---|---|---|
-| `packages/shared` (Faz 21: ayrıştırıcı ve desenler 19 test, koruma birleştirme testi güncellendi) | 407 | ✅ 407/407 |
+| `packages/shared` (Phase 21: parser and patterns 19 tests, protection merge test updated) | 407 | ✅ 407/407 |
 | `apps/api` unit | 635 | ✅ 635/635 |
-| `apps/api` e2e (gerçek PostgreSQL ve `git`; Faz 21: `code-owners` 7 test) | 740 | ✅ 738/738, 2 atlandı (67 dosya), ikinci koşu (§4) |
-| `apps/runner` | 44 | ✅ 39/39, 5 atlandı (Docker'sız) |
+| `apps/api` e2e (real PostgreSQL and `git`; Phase 21: `code-owners` 7 tests) | 740 | ✅ 738/738, 2 skipped (67 files), second run (§4) |
+| `apps/runner` | 44 | ✅ 39/39, 5 skipped (without Docker) |
 | `apps/git-ssh` | 24 | ✅ 24/24 |
-| `apps/web` (Faz 21: PR sayfası 4, uyarı kutusu 4, koruma formu 2 test güncellendi) | 457 | ✅ 457/457 |
-| `pnpm lint`, `typecheck`, yasak API denetimi | – | ✅ temiz |
-| Tarayıcı duman testi (geliştirme, Chrome; Faz 21 adımları eklendi) | 49 adım | ✅ 49/49, CSP ihlali 0, ikinci koşu (§4) |
-| Tarayıcı duman testi (HTTPS staging) | 50 adım | ✅ 50/50, CSP ihlali 0, ilk koşu |
-| `pnpm db:drift`, `pnpm build` | – | ✅ fark yok, derleme temiz |
-| gitleaks (Faz 21 commit'leri ve dosyaları) | – | ✅ bulgu yok |
+| `apps/web` (Phase 21: PR page 4, warning box 4, protection form 2 tests updated) | 457 | ✅ 457/457 |
+| `pnpm lint`, `typecheck`, forbidden API check | – | ✅ clean |
+| Browser smoke test (development, Chrome; Phase 21 steps added) | 49 steps | ✅ 49/49, 0 CSP violations, second run (§4) |
+| Browser smoke test (HTTPS staging) | 50 steps | ✅ 50/50, 0 CSP violations, first run |
+| `pnpm db:drift`, `pnpm build` | – | ✅ no drift, clean build |
+| gitleaks (Phase 21 commits and files) | – | ✅ no findings |
 
-## 2. Çıkış kriterleri
+## 2. Exit criteria
 
-| # | Kriter | Kanıt |
+| # | Criterion | Evidence |
 |---|---|---|
-| T1 | Desen eşleştirme GitHub kurallarıyla aynı sonucu verir (son eşleşen satır geçerli); tablo tabanlı birim testleri | Shared: GitHub belgelerindeki örnek dosyanın tablosu (`*`, `*.js`, `*.go`, `/build/logs/`, `docs/*`, `apps/`, `/docs/`, `/scripts/`, `**/logs`, boş sahipli satır), son eşleşmenin kazanması, `\` kaçış, `#` yorum, `!` ve `[ ]` atlanması, büyük/küçük harf, boyut sınırı. 19 test |
-| T2 | PR açılınca ve yeni commit gelince değişen dosyaların sahipleri reviewer olarak eklenir; yazar ve repoya erişimi olmayan kullanıcı eklenmez | e2e: açılışta iki sahip eklendi (`codeOwner: true`, isteyen yazar). REPORTER, erişimsiz kullanıcı, olmayan ad ve yazar eklenmedi. Olay aktörü `null`, bildirim yalnızca iki sahibe, audit kaydı var. Taslakta kimse eklenmedi; "hazır" olunca eklendi. Elle çıkarıldıktan sonra yeni bir push sahipleri yeniden ekledi; aynı dosyalara ikinci push kimseyi eklemedi (iki olay). Duman testi: PR açılınca DEVELOPER "kod sahibi" etiketiyle eklendi ve olay göründü |
-| T3 | Kural açıkken kod sahibi onaylamadan merge `409 merge_blocked` ile reddedilir ve eksik sahipler adıyla listelenir; her dosya için sahiplerinden birinin onayı yeter | e2e: `reasons: ['code_owners']`, iki grup (bir `.ts` ve iki `.css` dosyası). Birinci sahibin onayından sonra yalnızca diğer grup kaldı. İkisi onaylayınca yeni bir commit onayları düşürdü, gruplar geri geldi. Yeniden onaylanınca merge `200`. Web ve duman testi: "Kod sahibi onayı bekleniyor: <ad> (1 dosya: xss.html)", onaydan sonra "Kod sahipleri onayladı" |
-| T4 | `CODEOWNERS` hedef daldaki sürümden okunur; PR'ın değiştirdiği `CODEOWNERS` kuralı gevşetemez | e2e: PR, dosyayı `* @yazar` yaptı. Merge yine `409`, hedef dalın sahibi bekleniyor |
-| T5 | Yazarın tek sahip olduğu dosya için sahip onayı aranmaz; genel onay kuralı geçerli kalır | e2e: yazarın sahip olduğu, sahipsiz ve geçersiz sahipli dosyalar: `codeOwners: { pending: [], unavailable: null }`, merge `200`. Gereken onay sayısı ayrı bir koşul olarak işliyor (duman testinde "1/1 onay" ve kod sahibi birlikte) |
-| T6 | Değişen dosyalar sekmesinde dosyanın sahipleri ve onay durumu görünür | e2e: dosyalar ucunda sahipler ve `approved`. Web: başlıkta "Kod sahibi:" ve tikli onaylayan, `CODEOWNERS` yoksa etiket yok. Duman testi: `xss.html` başlığında DEVELOPER |
-| T7 | `CODEOWNERS` görünümünde geçersiz satırlar ve kullanıcılar satır numarasıyla listelenir; metin olarak (XSS testi) | e2e: dört sorun (üç geçersiz sahip, bir `!` deseni) satır numarasıyla. 64 KiB'ı aşan dosya tek sorun. Web: beş sorun türünün metni, `<img onerror>` ve `<script>` metin olarak, öncelikli dosya uyarısı, temiz dosyada kutu yok. Duman testi: "Satır 3: Desteklenmeyen desen !gizli", "Satır 4: @yok-boyle-biri …", geçerli satır 2 listede yok |
-| T8 | Yetki: okuyamayan `404`; audit kaydı var, metadata'da dosya içeriği yok | e2e: iki uçta yabancı `404`, olmayan ref `404`, geçersiz ref `400`. Audit metadata'sında depo, numara ve adlar var; dosya içeriği yok. Koruma kuralı audit'inde yeni alan var |
-| T9 | Duman testinde kod sahibi akışı; 0 CSP ihlali | Geliştirmede 49/49, HTTPS staging'de 50/50; CSP ihlali 0 |
+| T1 | Pattern matching gives the same result as the GitHub rules (the last matching line wins); table-based unit tests | Shared: a table of the example file in the GitHub docs (`*`, `*.js`, `*.go`, `/build/logs/`, `docs/*`, `apps/`, `/docs/`, `/scripts/`, `**/logs`, a line with empty owners), the last match winning, `\` escaping, `#` comments, skipping `!` and `[ ]`, case, size limit. 19 tests |
+| T2 | When a PR is opened and when a new commit arrives, the owners of the changed files are added as reviewers; the author and users without access to the repository are not added | e2e: two owners added on open (`codeOwner: true`, requester the author). REPORTER, a user without access, a non-existent name and the author were not added. Event actor `null`, notification only to the two owners, audit record present. Nobody added on a draft; added when "ready". After manual removal, a new push added the owners again; a second push to the same files added nobody (two events). Smoke test: when the PR was opened, DEVELOPER was added with the "code owner" label and the event showed |
+| T3 | With the rule on, a merge without code owner approval is refused with `409 merge_blocked` and the missing owners are listed by name; approval from one of the owners of each file is enough | e2e: `reasons: ['code_owners']`, two groups (one `.ts` and two `.css` files). After the first owner's approval only the other group remained. After both approved, a new commit dismissed the approvals and the groups came back. After re-approval, merge `200`. Web and smoke test: "Waiting for code owner approval: <name> (1 file: xss.html)", after approval "Code owners approved" |
+| T4 | `CODEOWNERS` is read from the version on the target branch; a `CODEOWNERS` changed by the PR cannot loosen the rule | e2e: the PR changed the file to `* @author`. The merge is still `409`, the target branch's owner is awaited |
+| T5 | For a file whose only owner is the author, owner approval is not required; the general approval rule still applies | e2e: files owned by the author, without owners and with invalid owners: `codeOwners: { pending: [], unavailable: null }`, merge `200`. The required approval count works as a separate condition ("1/1 approval" and code owner together in the smoke test) |
+| T6 | The file's owners and approval status are visible on the Files changed tab | e2e: owners and `approved` on the files endpoint. Web: "Code owners:" in the header and the approver with a tick, no label if there is no `CODEOWNERS`. Smoke test: DEVELOPER in the `xss.html` header |
+| T7 | In the `CODEOWNERS` view, invalid lines and users are listed with line numbers; as text (XSS test) | e2e: four problems (three invalid owners, one `!` pattern) with line numbers. A file over 64 KiB is a single problem. Web: the text of five problem types, `<img onerror>` and `<script>` as text, the precedence file warning, no box for a clean file. Smoke test: "Line 3: Unsupported pattern !gizli", "Line 4: @yok-boyle-biri …", the valid line 2 is not in the list |
+| T8 | Permission: a user who cannot read gets `404`; there is an audit record, with no file content in the metadata | e2e: outsider `404` on both endpoints, non-existent ref `404`, invalid ref `400`. The audit metadata has the repository, number and names; no file content. The protection rule audit has the new field |
+| T9 | Code owner flow in the smoke test; 0 CSP violations | 49/49 in development, 50/50 on HTTPS staging; 0 CSP violations |
 
-## 3. Duman testi adımları
+## 3. Smoke test steps
 
-ADMIN PR'ın yazarı, yeni DEVELOPER kod sahibi.
+ADMIN is the PR's author, a new DEVELOPER is the code owner.
 
-1. ADMIN, `main` dalına `.tayyar/CODEOWNERS` push etti: `*.html @<DEVELOPER>`, desteklenmeyen `!gizli` satırı ve var olmayan `@yok-boyle-biri`.
-2. Dal koruma formunda "Kod sahiplerinin onayı gereksin" işaretlendi. Kural özetinde "Kod sahibi onayı" göründü.
-3. `CODEOWNERS` dosyası açıldı. Üstteki uyarı kutusunda 3. ve 4. satırlar var, DEVELOPER'ın satırı yok.
-4. PR açıldı (`xss.html`). DEVELOPER "kod sahibi" etiketiyle inceleyen listesine kendiliğinden eklendi. Zaman çizelgesinde "Tayyar kod sahiplerinden inceleme istedi: <DEVELOPER>" var. Merge kutusu hem "0/1 onay" hem bekleyen kod sahibini gösterdi.
-5. DEVELOPER bildirimden PR'ı açtı. Merge kutusu onu kod sahibi olarak bekliyor; dosya başlığında "Kod sahibi: <DEVELOPER>".
-6. DEVELOPER önerileri uyguladı (Faz 20 adımları), onayladı. Merge kutusunda "1/1 onay" ve "Kod sahipleri onayladı" var. Merge etti.
+1. ADMIN pushed `.tayyar/CODEOWNERS` to the `main` branch: `*.html @<DEVELOPER>`, an unsupported `!gizli` line and a non-existent `@yok-boyle-biri`.
+2. "Require approval from code owners" was checked in the branch protection form. "Code owner approval" showed in the rule summary.
+3. The `CODEOWNERS` file was opened. The warning box at the top has lines 3 and 4, not DEVELOPER's line.
+4. A PR was opened (`xss.html`). DEVELOPER was added to the reviewer list automatically with the "code owner" label. The timeline has "Tayyar requested a review from code owners: <DEVELOPER>". The merge box showed both "0/1 approvals" and the pending code owner.
+5. DEVELOPER opened the PR from the notification. The merge box is waiting for them as code owner; the file header shows "Code owners: <DEVELOPER>".
+6. DEVELOPER applied the suggestions (Phase 20 steps) and approved. The merge box shows "1/1 approval" and "Code owners approved". They merged.
 
-Ekran görüntüleri (açık ve koyu tema) kontrol edildi: uyarı kutusu, merge kutusu, inceleyen etiketi ve dosya başlığı düzgün görünüyor.
+Screenshots (light and dark theme) were checked: the warning box, merge box, reviewer label and file header look right.
 
-## 4. Başarısız koşular
+## 4. Failed runs
 
-**Tam e2e:**
+**Full e2e:**
 
-1. **İlk koşu: 2 hata** (736 geçti), ikisi de `notification-email` dosyasında. E-posta kuyruğu bütün e2e dosyaları için ortak; test kuyruktan bir kez (en eski 20 satır) gönderiyordu.
-   - Yeni `code-owners` testi aynı anda koşarken gönderilmeyen inceleme isteği e-postaları bıraktı. Bu satırlar bildirim testinin satırlarının önüne geçti; test kendi e-postasını bulamadı.
-   - Dosya tek başına üç kez geçti.
-   - Düzeltme: test artık kuyruk boşalana kadar gönderiyor (`drain`). Ürün kodu değişmedi.
-2. **İkinci koşu: 738/738**, 2 atlandı.
+1. **First run: 2 failures** (736 passed), both in the `notification-email` file. The email queue is shared by all e2e files; the test sent from the queue once (the oldest 20 rows).
+   - The new `code-owners` test, running at the same time, left unsent review request emails. These rows got ahead of the notification test's rows; the test could not find its own email.
+   - The file passed three times on its own.
+   - Fix: the test now sends until the queue is empty (`drain`). Product code did not change.
+2. **Second run: 738/738**, 2 skipped.
 
-**Geliştirme duman testi:**
+**Development smoke test:**
 
-1. **İlk koşu:** ekran görüntüsü klasörü olmadığı için üçüncü adımda durdu. Betik hatası değil; klasör oluşturuldu.
-2. **İkinci koşu:** 49/49, CSP 0, beklenmeyen konsol hatası 0.
+1. **First run:** stopped at the third step because the screenshot folder did not exist. Not a script bug; the folder was created.
+2. **Second run:** 49/49, CSP 0, 0 unexpected console errors.
 
-Smoke veritabanına (`tayyar_smoke`) Faz 21 migration'ı uygulandı. Sonra geliştirme yığını normal hâline döndürüldü.
+The Phase 21 migration was applied to the smoke database (`tayyar_smoke`). Then the development stack was returned to its normal state.
 
-**HTTPS staging:** dağıtımda `migrate` servisi migration'ı uyguladı. İlk koşuda 50/50, CSP ihlali 0, beklenmeyen konsol hatası 0.
+**HTTPS staging:** during deployment the `migrate` service applied the migration. In the first run 50/50, 0 CSP violations, 0 unexpected console errors.
 
-## 5. Bilinen sınırlar ve bulgular
+## 5. Known limitations and findings
 
-- **Duman testinde elle inceleyen ekleme adımı yok.** Yeni kullanıcı baştan etkin olduğu için PR açılınca kod sahibi olarak ekleniyor. Önceki "İnceleyen ekle" adımı bu yüzden otomatik eklemenin kontrolüne dönüştü. Elle ekleme e2e ve bileşen testlerinde kapsanıyor.
-- **Ekip sahipleri yok.** `@kuruluş/ekip` ve e-posta sahipleri desteklenmiyor ve uyarı olarak gösteriliyor (ADR-073).
-- **Elle çıkarılan sahip geri gelir.** Bir sonraki push'ta sahip yeniden ekleniyor; GitHub da böyle davranıyor.
-- **Kural kapalıyken de sahipler ekleniyor.** Otomatik inceleyen için koruma kuralı gerekmiyor; kural yalnızca merge'ü etkiliyor.
-- **Değişen dosya sınırı.** 3 000'den fazla dosya değişen PR'da sahipler denetlenemiyor ve kural açıksa merge engelleniyor. Bu durumda yalnızca ilk 3 000 dosyanın sahipleri inceleyen olarak ekleniyor.
-- **Önbellek bellekte.** Tek API süreci için yeterli; birden çok süreçte her süreç kendi önbelleğini tutuyor. İçerik commit'e bağlı olduğu için eski veri riski yok.
-- **Önceden var olan bulgu (düzeltilmedi, Faz 19'dan):** PR yorumu e-posta alıcıları okuma yetkisine göre süzülmüyor ([PROJECT_STATUS](../PROJECT_STATUS.md) "Açık konular").
+- **No manual reviewer step in the smoke test.** Since the new user is active from the start, they are added as code owner when the PR is opened. So the earlier "Add reviewer" step became a check of automatic adding. Manual adding is covered in e2e and component tests.
+- **No team owners.** `@org/team` and email owners are not supported and are shown as warnings (ADR-073).
+- **A manually removed owner comes back.** The owner is added again on the next push; GitHub behaves the same way.
+- **Owners are added even when the rule is off.** The automatic reviewer does not need a protection rule; the rule only affects merging.
+- **Changed file limit.** In a PR with more than 3,000 changed files the owners cannot be checked, and if the rule is on the merge is blocked. In this case only the owners of the first 3,000 files are added as reviewers.
+- **The cache is in memory.** Enough for a single API process; with several processes each keeps its own cache. Since the content is tied to a commit, there is no risk of stale data.
+- **Pre-existing finding (not fixed, from Phase 19):** PR comment email recipients are not filtered by read permission ([PROJECT_STATUS](../PROJECT_STATUS.md) "Open issues").

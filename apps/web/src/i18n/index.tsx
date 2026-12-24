@@ -1,6 +1,6 @@
 "use client";
 
-import { DEFAULT_LOCALE, LOCALE_COOKIE, LOCALE_TAGS, type Locale } from "@tayyar/shared";
+import { LOCALE_COOKIE, LOCALE_TAGS, REFERENCE_LOCALE, type Locale } from "@tayyar/shared";
 import { createContext, use, useCallback, useMemo, useState, type ReactNode } from "react";
 import { DICTIONARIES, syncCurrentLocale, type Messages } from "./dictionaries";
 
@@ -36,8 +36,8 @@ export function LocaleProvider({ initial, children }: { initial: Locale; childre
 }
 
 function useLocaleContext(): LocaleContextValue {
-  // Outside a provider (component tests): the default language, switching does nothing.
-  return use(LocaleContext) ?? { locale: DEFAULT_LOCALE, messages: DICTIONARIES[DEFAULT_LOCALE], setLocale: () => undefined };
+  // Outside a provider (component tests): the reference dictionary, switching does nothing.
+  return use(LocaleContext) ?? { locale: REFERENCE_LOCALE, messages: DICTIONARIES[REFERENCE_LOCALE], setLocale: () => undefined };
 }
 
 /** The texts of the current language: `const m = useMessages(); m.login.submit`. */

@@ -1,58 +1,58 @@
-# Faz 14: Repo Şablonları Uygulama Planı
+# Phase 14: Repository Templates Implementation Plan
 
-> **Durum:** Uygulandı, ürün sahibi onayladı (2026-12-13) ([test raporu](PHASE_14_TEST_REPORT.md)) · **Tarih:** 2026-12-12 · **Onay:** ürün sahibi (Faz 13 onayı ve "devam et en güzel haliyle"; sıra 2026-12-08'de konuşulmuştu)
-> İlgili: [ADR-065](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-065) · [ADR-039](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-039) §1 · [ADR-062](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-062) §5 · [GIT_ENGINE_DESIGN](../architecture/GIT_ENGINE_DESIGN.md) §4.2 · [SECURITY_ARCHITECTURE](../architecture/SECURITY_ARCHITECTURE.md) §4.1
+> **Status:** Implemented, approved by the product owner (2026-12-13) ([test report](PHASE_14_TEST_REPORT.md)) · **Date:** 2026-12-12 · **Approval:** product owner (Phase 13 approval and "go ahead, in the best possible way"; the order had been discussed on 2026-12-08)
+> Related: [ADR-065](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-065) · [ADR-039](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-039) §1 · [ADR-062](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-062) §5 · [GIT_ENGINE_DESIGN](../architecture/GIT_ENGINE_DESIGN.md) §4.2 · [SECURITY_ARCHITECTURE](../architecture/SECURITY_ARCHITECTURE.md) §4.1
 
-Faz 14 ile bir repo şablon olarak işaretlenir ve yeni repolar onun dosyalarıyla, temiz bir geçmişle başlar. Şirketin ortak başlangıç projesi (ör. CI'ı ve `.gitignore`'u hazır bir site iskeleti) "kurumsal şablon" olarak herkese açılabilir. Şablonsuz yeni repolar için Node.js ve Python `.gitignore` dosyaları sunulur.
+With Phase 14 a repository can be marked as a template, and new repositories start with its files and a clean history. The company's shared starter project (e.g. a site skeleton with CI and `.gitignore` ready) can be opened to everyone as a "company template". For new repositories without a template, Node.js and Python `.gitignore` files are offered.
 
-## 1. Kararlar
+## 1. Decisions
 
-| # | Karar | Kaynak |
+| # | Decision | Source |
 |---|---|---|
-| 1 | Üç durum: şablon değil / erişimi olanlar / kurumsal; kurumsala yalnızca ADMIN geçirir; audit | ADR-065 §1 |
-| 2 | Yalnızca varsayılan dalın son ağacı, tek commit; geçmiş ve diğer her şey kopyalanmaz | §2 |
-| 3 | Kullanılabilir şablon: üyesi olunan + kurumsal; erişilemeyen = bulunamayan | §3 |
-| 4 | `rev-list --objects` + `pack-objects` ile yalnızca ağaç nesneleri; 200 MB sınırı; allowlist'e `pack-objects` | §4 |
-| 5 | Node.js ve Python `.gitignore` (`.env` dışarıda) | §5 |
-| 6 | `GET /v1/repo-templates`; `templateScope` repo yanıtında | §6 |
+| 1 | Three states: not a template / those with access / company; only an ADMIN switches to company; audit | ADR-065 §1 |
+| 2 | Only the latest tree of the default branch, a single commit; history and everything else is not copied | §2 |
+| 3 | Usable templates: those the user is a member of + company templates; inaccessible = not found | §3 |
+| 4 | Only the tree objects via `rev-list --objects` + `pack-objects`; 200 MB limit; `pack-objects` added to the allowlist | §4 |
+| 5 | Node.js and Python `.gitignore` (`.env` excluded) | §5 |
+| 6 | `GET /v1/repo-templates`; `templateScope` in the repository response | §6 |
 
-## 2. Veri modeli (migration `phase14_repo_templates`)
+## 2. Data model (migration `phase14_repo_templates`)
 
-| Tablo | Değişiklik |
+| Table | Change |
 |---|---|
-| `repositories` | + `template_scope "TemplateScope"` (`MEMBERS` \| `EVERYONE`, `NULL` = şablon değil) |
+| `repositories` | + `template_scope "TemplateScope"` (`MEMBERS` \| `EVERYONE`, `NULL` = not a template) |
 
 ## 3. API
 
-| Uç | Değişiklik | İzin |
+| Endpoint | Change | Permission |
 |---|---|---|
-| `POST /v1/repos/:ns` | `template` (tam ad) veya `gitignore` (`node` \| `python`) | `repository.create` + şablona erişim |
-| `PATCH /v1/repos/:ns/:repo` | `templateScope` (`MEMBERS` \| `EVERYONE` \| `null`); `EVERYONE`'a geçiş yalnızca ADMIN | `repository.settings` |
-| `PUT /v1/admin/repos/:ns/:repo/template` | `{ scope, reason }`: üye olmayan ADMIN için yalnızca şablon kapsamı, gerekçeli override | sistem ADMIN |
-| `GET /v1/repo-templates` | kullanılabilir şablonlar | oturum veya `api:read` PAT |
-| `GET /v1/repos…` | yanıtlarda `templateScope` | `repository.read` |
+| `POST /v1/repos/:ns` | `template` (full name) or `gitignore` (`node` \| `python`) | `repository.create` + access to the template |
+| `PATCH /v1/repos/:ns/:repo` | `templateScope` (`MEMBERS` \| `EVERYONE` \| `null`); switching to `EVERYONE` only by an ADMIN | `repository.settings` |
+| `PUT /v1/admin/repos/:ns/:repo/template` | `{ scope, reason }`: for an ADMIN who is not a member, only the template scope, an override with a justification | system ADMIN |
+| `GET /v1/repo-templates` | usable templates | session or `api:read` PAT |
+| `GET /v1/repos…` | `templateScope` in the responses | `repository.read` |
 
-## 4. İş kalemleri
+## 4. Work items
 
-| ID | İş | Test |
+| ID | Work | Test |
 |---|---|---|
 | P14-01 | ADR-065, plan, GIT_ENGINE §4.2 allowlist | – |
-| P14-02 | Kolon, enum, migration, paylaşılan şemalar | şema birim testleri |
-| P14-03 | `GitWriter.copyTree`: ağaç nesnelerini paketleyip yeni repoya yazma, boyut sınırı | birim (gerçek git ile): geçmişteki dosya taşınmaz, sınır |
-| P14-04 | Oluşturma akışı: şablon çözümleme, erişim, boş şablon, `.gitignore`, audit | e2e |
-| P14-05 | Şablon işareti: PATCH, ADMIN kuralı, audit; şablon listesi | e2e |
-| P14-06 | Arayüz: yeni repo formu, ayar kartı, rozet ve "Bu şablonu kullan" | bileşen testleri |
-| P14-07 | Duman testi, belgeler, test raporu | duman testi, 0 CSP ihlali |
+| P14-02 | Column, enum, migration, shared schemas | schema unit tests |
+| P14-03 | `GitWriter.copyTree`: packing the tree objects and writing them into the new repository, size limit | unit (with real git): a file from history is not carried over, limit |
+| P14-04 | Creation flow: template resolution, access, empty template, `.gitignore`, audit | e2e |
+| P14-05 | Template marker: PATCH, ADMIN rule, audit; template list | e2e |
+| P14-06 | Interface: new repository form, settings card, badge and "Use this template" | component tests |
+| P14-07 | Smoke test, docs, test report | smoke test, 0 CSP violations |
 
-## 5. Çıkış kriterleri
+## 5. Exit criteria
 
-| # | Kriter |
+| # | Criterion |
 |---|---|
-| N1 | Şablondan oluşturulan repo şablonun varsayılan dalındaki dosyaları içerir; tek commit, yazar oluşturan kişi |
-| N2 | Şablonun geçmişindeki (son hâlde olmayan) dosyalar yeni repoda hiçbir nesne olarak bulunmaz |
-| N3 | Erişimi olmayan kişi `MEMBERS` şablonu kullanamaz ve listede görmez; `404` bulunamayanla aynı |
-| N4 | `EVERYONE` şablonu herkes kullanır ama repoyu gezemez; yalnızca ADMIN `EVERYONE` yapar |
-| N5 | Boş, silinmiş veya sınırı aşan şablon anlaşılır hatayla reddedilir, diskte artık kalmaz |
-| N6 | `.gitignore` seçimi ilk commit'e girer; şablonla birlikte seçilemez |
-| N7 | İşaret değişikliği ve şablondan oluşturma audit'te |
-| N8 | Duman testinde şablondan oluşturma, 0 CSP ihlali |
+| N1 | A repository created from a template contains the files on the template's default branch; a single commit, author is the person who created it |
+| N2 | Files in the template's history (not in the latest state) are not present in the new repository as any object |
+| N3 | A person without access cannot use a `MEMBERS` template and does not see it in the list; the `404` is the same as for not found |
+| N4 | Everyone can use an `EVERYONE` template but cannot browse the repository; only an ADMIN sets `EVERYONE` |
+| N5 | An empty, deleted or over-the-limit template is rejected with a clear error, no leftovers on disk |
+| N6 | The `.gitignore` choice goes into the first commit; it cannot be chosen together with a template |
+| N7 | Marker changes and creation from a template are in the audit log |
+| N8 | Creation from a template in the smoke test, 0 CSP violations |

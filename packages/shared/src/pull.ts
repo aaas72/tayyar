@@ -403,7 +403,7 @@ export const ApplySuggestionsSchema = z.strictObject({
     .min(1)
     .max(SUGGESTION_BATCH_MAX)
     .refine((ids) => new Set(ids).size === ids.length, 'duplicate'),
-  /** first line of the commit message; default "Öneri uygulandı" / "n öneri uygulandı" */
+  /** first line of the commit message; default "Apply suggestion" / "Apply n suggestions" */
   message: z.string().trim().min(1).max(SUGGESTION_MESSAGE_MAX).optional(),
   expectedHeadOid: z.string().regex(OBJECT_ID_PATTERN),
 });

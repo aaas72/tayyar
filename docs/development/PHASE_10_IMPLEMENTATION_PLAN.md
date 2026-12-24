@@ -1,85 +1,85 @@
-# Faz 10: Production Uygulama Planı
+# Phase 10: Production Implementation Plan
 
-> **Durum:** Uygulanıyor · **Tarih:** 2026-12-07 · **Onay:** ürün sahibi (Faz 9 onayı: "onaylıyorum"; sunucu henüz yok → önce staging; domain/TLS belli değil → dosyadan sertifika; yalnızca şirket ağı/VPN; basit yerleşik izleme)
-> İlgili: [ADR-056](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-056) · [ADR-008](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-008) · [ADR-048](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-048) §8 · [ADR-050](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-050) · [SECURITY §9–11](../architecture/SECURITY_ARCHITECTURE.md#9-altyapı-ve-ağ-izolasyonu)
+> **Status:** In progress · **Date:** 2026-12-07 · **Approval:** product owner (Phase 9 approval: "approved"; no server yet → staging first; domain/TLS not decided → certificate from a file; company network/VPN only; simple built-in monitoring)
+> Related: [ADR-056](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-056) · [ADR-008](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-008) · [ADR-048](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-048) §8 · [ADR-050](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-050) · [SECURITY §9–11](../architecture/SECURITY_ARCHITECTURE.md#9-infrastructure-and-network-isolation)
 
-Faz 10 platformu şirket sunucusuna kurulabilir hâle getirir: TLS, secret dosyaları, ayrı migration işi, kaynak ve log sınırları, SMTP çıkışı, alarm e-postaları, zamanlanmış yedek ve kurulum/DR kılavuzları. Sunucu henüz olmadığı için her şey önce yerel bir **staging** kurulumunda, üretimle aynı compose yapılandırmasıyla test edilir.
+Phase 10 makes the platform installable on the company server: TLS, secret files, a separate migration job, resource and log limits, SMTP egress, alert emails, scheduled backup and installation/DR guides. Since there is no server yet, everything is first tested on a local **staging** installation with the same compose configuration as production.
 
-## 1. Kararlar
+## 1. Decisions
 
-| # | Karar | Kaynak |
+| # | Decision | Source |
 |---|---|---|
-| 1 | Üretim yapılandırması `docker-compose.prod.yml`; staging = prod + yerel farklar | ADR-056 §1 |
-| 2 | TLS sertifikası ve anahtarı dosyadan; 80 → 443; TLS 1.2/1.3, HSTS | ADR-056 §2 |
-| 3 | Erişim yalnızca şirket ağı/VPN; Nginx'te isteğe bağlı izin listesi dosyası (`NGINX_ALLOWLIST`) | ADR-056 §3 |
-| 4 | Tüm secret'lar dosyadan (compose `secrets:`); MFA ve yedek anahtarı sunucu dışında da | ADR-056 §4 |
-| 5 | `migrate` tek seferlik servisi; API DDL yetkisiyle çalışmaz | ADR-056 §5 |
-| 6 | Servis başına bellek/CPU/süreç limiti; log döndürme | ADR-056 §6 |
-| 7 | Yerleşik alarmlar: 15 dk'da bir değerlendirme, durum değişince ADMIN'lere e-posta, panelde liste | ADR-056 §7 |
-| 8 | `api` için ayrı `egress-smtp` ağı; şirket CA'sı `NODE_EXTRA_CA_CERTS` ile | ADR-056 §8 |
-| 9 | `backup`/`restore`/`reconcile` compose `ops` profilinde; systemd timer'ları | ADR-056 §9 |
-| 10 | İmajlar sunucuda derlenir; CI'da Trivy taraması | ADR-056 §10 |
-| 11 | DR tatbikatı staging'de, süre ölçülür (hedef yok, Q8) | ADR-056 §11 |
+| 1 | Production configuration `docker-compose.prod.yml`; staging = prod + local differences | ADR-056 §1 |
+| 2 | TLS certificate and key from a file; 80 → 443; TLS 1.2/1.3, HSTS | ADR-056 §2 |
+| 3 | Access only from the company network/VPN; optional allowlist file in Nginx (`NGINX_ALLOWLIST`) | ADR-056 §3 |
+| 4 | All secrets from files (compose `secrets:`); MFA and backup key also kept outside the server | ADR-056 §4 |
+| 5 | One-off `migrate` service; the API does not run with DDL privileges | ADR-056 §5 |
+| 6 | Memory/CPU/process limit per service; log rotation | ADR-056 §6 |
+| 7 | Built-in alerts: evaluation every 15 min, email to ADMINs when the state changes, list in the panel | ADR-056 §7 |
+| 8 | Separate `egress-smtp` network for `api`; company CA via `NODE_EXTRA_CA_CERTS` | ADR-056 §8 |
+| 9 | `backup`/`restore`/`reconcile` in the compose `ops` profile; systemd timers | ADR-056 §9 |
+| 10 | Images are built on the server; Trivy scan in CI | ADR-056 §10 |
+| 11 | DR drill on staging, duration measured (no target, Q8) | ADR-056 §11 |
 
-## 2. Ortamlar
+## 2. Environments
 
-| | Geliştirme | Staging (yerel) | Üretim |
+| | Development | Staging (local) | Production |
 |---|---|---|---|
 | Compose | `docker-compose.yml` + `.dev.yml` | `docker-compose.prod.yml` + `.staging.yml` (`node scripts/deploy.mjs staging …`) | `docker-compose.prod.yml` |
-| Adres | `http://127.0.0.1:3000` | `https://127.0.0.1:8443` (80 → `127.0.0.1:8088`), SSH `127.0.0.1:2223` | `https://<şirket adresi>`, SSH 2222 (Q7) |
-| Sertifika | yok | `scripts/deploy.mjs staging-certs` iç CA'sı | şirket sertifikası / iç CA |
-| Secret'lar | `.env` | `scripts/deploy.mjs secrets` → `.staging/secrets/` (git-ignored) | `scripts/deploy.mjs secrets --dir /etc/tayyar/secrets` (dizin `0700`) |
-| E-posta | Mailpit (düz) | Mailpit, STARTTLS + iç CA, `egress-smtp` ağında | şirket relay'i |
-| `MFA_ENFORCE` | `false` olabilir | `true` | `true` (zorunlu) |
+| Address | `http://127.0.0.1:3000` | `https://127.0.0.1:8443` (80 → `127.0.0.1:8088`), SSH `127.0.0.1:2223` | `https://<company address>`, SSH 2222 (Q7) |
+| Certificate | none | internal CA from `scripts/deploy.mjs staging-certs` | company certificate / internal CA |
+| Secrets | `.env` | `scripts/deploy.mjs secrets` → `.staging/secrets/` (git-ignored) | `scripts/deploy.mjs secrets --dir /etc/tayyar/secrets` (directory `0700`) |
+| Email | Mailpit (plain) | Mailpit, STARTTLS + internal CA, on the `egress-smtp` network | company relay |
+| `MFA_ENFORCE` | can be `false` | `true` | `true` (mandatory) |
 
-## 3. Yeni bileşenler
+## 3. New components
 
-| Bileşen | Açıklama |
+| Component | Description |
 |---|---|
-| `docker-compose.prod.yml` | Kendi başına yeterli: TLS'li Nginx (8443/8080), `secrets:`, `migrate` servisi, limitler, log ayarı, `egress-smtp`, `ops` profili (backup/restore/reconcile/admin-create), çapa dosyası dizini, port yayınları (443, 80, 2222) |
-| `docker-compose.staging.yml`, `infrastructure/staging/` | Staging farkları: TLS'li Mailpit, iç `egress-smtp`, `127.0.0.1` portları, yönlendirme portu |
-| `infrastructure/production/tayyar.env.example` | Üretim ayarları şablonu (secret yok) |
-| `infrastructure/nginx/nginx.prod.conf`, `tayyar/` | TLS sunucu bloğu, HTTP → HTTPS, HSTS, izin listesi; güvenlik başlıkları, yönlendirmeler ve limitler geliştirmeyle ortak `tayyar/` dosyalarında |
-| `infrastructure/docker/postgres/init/01-roles.sql` | `TAYYAR_*_PASSWORD_FILE` → rol parolaları, `pg_read_file` ile (ilk kurulumda) |
-| API Dockerfile `migrate` hedefi | Prisma CLI + migration'lar; yalnızca `migrate deploy` (`infrastructure/docker/migrate.mjs`) |
-| `scripts/deploy.mjs` | `secrets` (staging ve üretim), `staging-certs`, `staging <compose argümanları>` (kabuksuz) |
-| Alarm modülü (API) | `system_alerts` tablosu, değerlendirme işi, e-posta şablonu `system_alert`, `GET /api/v1/admin/alerts`, genel bakışta liste |
-| `infrastructure/systemd/` | `tayyar-backup.service/.timer` örnekleri |
-| `docs/operations/INSTALL.md` | Sunucu gereksinimleri, güvenlik duvarı ve VPN, sertifika, secret'lar, ilk kurulum, ilk ADMIN, güncelleme ve geri dönüş |
-| `docs/operations/DISASTER_RECOVERY.md` | DR prosedürü ve tatbikat kaydı |
+| `docker-compose.prod.yml` | Self-contained: Nginx with TLS (8443/8080), `secrets:`, `migrate` service, limits, log settings, `egress-smtp`, `ops` profile (backup/restore/reconcile/admin-create), anchor file directory, published ports (443, 80, 2222) |
+| `docker-compose.staging.yml`, `infrastructure/staging/` | Staging differences: Mailpit with TLS, internal `egress-smtp`, `127.0.0.1` ports, redirect port |
+| `infrastructure/production/tayyar.env.example` | Production settings template (no secrets) |
+| `infrastructure/nginx/nginx.prod.conf`, `tayyar/` | TLS server block, HTTP → HTTPS, HSTS, allowlist; security headers, redirects and limits in the `tayyar/` files shared with development |
+| `infrastructure/docker/postgres/init/01-roles.sql` | `TAYYAR_*_PASSWORD_FILE` → role passwords, via `pg_read_file` (on first installation) |
+| API Dockerfile `migrate` target | Prisma CLI + migrations; only `migrate deploy` (`infrastructure/docker/migrate.mjs`) |
+| `scripts/deploy.mjs` | `secrets` (staging and production), `staging-certs`, `staging <compose arguments>` (without a shell) |
+| Alert module (API) | `system_alerts` table, evaluation job, email template `system_alert`, `GET /api/v1/admin/alerts`, list on the overview |
+| `infrastructure/systemd/` | `tayyar-backup.service/.timer` examples |
+| `docs/operations/INSTALL.md` | Server requirements, firewall and VPN, certificate, secrets, first installation, first ADMIN, update and rollback |
+| `docs/operations/DISASTER_RECOVERY.md` | DR procedure and drill record |
 
-## 4. İş kalemleri
+## 4. Work items
 
-| ID | İş | Test |
+| ID | Work | Test |
 |---|---|---|
-| P10-01 | ADR-056, plan, yol haritası, durum | – |
-| P10-02 | Secret dosyaları: PostgreSQL init betiği, API'de kalan `_FILE` desteği, compose `secrets:`, `scripts/deploy.mjs secrets` | Unit: `_FILE` okuma ve hata mesajlarında değer yok; staging'de rol parolaları dosyadan |
-| P10-03 | `migrate` hedefi ve servisi; API migrate bitmeden başlamaz | Staging: boş veritabanında migrate → API; ikinci çalıştırma "No pending migrations" |
-| P10-04 | Nginx TLS yapılandırması, HTTP → HTTPS, HSTS, izin listesi, staging iç CA'sı | Staging: `curl --cacert` ile TLS 1.2/1.3, 1.1 reddi, yönlendirme, başlıklar; izin listesi dışı `403`; Git HTTPS clone/push |
-| P10-05 | Kaynak limitleri, log döndürme, `pids_limit`, sağlık kontrolleri tüm servislerde | Staging: `docker inspect` ile limitler ve log ayarları; sağlık durumları |
-| P10-06 | `egress-smtp`, SMTP ayarlarının prod compose'a geçişi, `NODE_EXTRA_CA_CERTS`; staging Mailpit STARTTLS | Staging: test e-postası ve parola sıfırlama TLS ile; yanlış CA ile gönderim başarısız (doğrulama kapalı değil) |
-| P10-07 | Alarmlar: tablo, değerlendirme işi, e-posta, audit, API, panel | Unit: koşullar ve eşikler; e2e: açılma/kapanma, tek e-posta, 24 saat hatırlatma, AUDITOR okur, diğerleri `403`; bileşen testi |
-| P10-08 | `ops` profili (backup/restore/reconcile), çapa dosyası dizini, systemd birimleri | Staging: `docker compose run --rm backup`; çapa dosyası yazılıyor |
-| P10-09 | CI: Trivy imaj taraması; prod compose doğrulaması (`docker compose config`) | CI yeşil |
-| P10-10 | Staging tam regresyon: tarayıcı duman testi (HTTPS), SSH ve HTTPS Git, ZAP taraması TLS'e karşı | 0 CSP ihlali, kritik/yüksek 0 |
-| P10-11 | DR tatbikatı | Yedek → yığın silinir → yeni kurulum → geri yükleme → giriş, MFA, `git clone`, uzlaştırma temiz; süre ölçümü |
-| P10-12 | Kurulum ve DR kılavuzları, README, test raporu | – |
-| P10-13 | Şirket sunucusuna kurulum | Sunucu gelince; kılavuzla kurulum ve duman testi (açık bağımlılık) |
+| P10-01 | ADR-056, plan, roadmap, status | – |
+| P10-02 | Secret files: PostgreSQL init script, remaining `_FILE` support in the API, compose `secrets:`, `scripts/deploy.mjs secrets` | Unit: `_FILE` reading and no values in error messages; on staging role passwords from files |
+| P10-03 | `migrate` target and service; the API does not start before migrate finishes | Staging: migrate on an empty database → API; second run "No pending migrations" |
+| P10-04 | Nginx TLS configuration, HTTP → HTTPS, HSTS, allowlist, staging internal CA | Staging: TLS 1.2/1.3 with `curl --cacert`, rejection of 1.1, redirect, headers; `403` outside the allowlist; Git HTTPS clone/push |
+| P10-05 | Resource limits, log rotation, `pids_limit`, health checks on all services | Staging: limits and log settings with `docker inspect`; health states |
+| P10-06 | `egress-smtp`, moving the SMTP settings to the prod compose, `NODE_EXTRA_CA_CERTS`; staging Mailpit STARTTLS | Staging: test email and password reset over TLS; delivery with a wrong CA fails (verification not disabled) |
+| P10-07 | Alerts: table, evaluation job, email, audit, API, panel | Unit: conditions and thresholds; e2e: opening/closing, single email, 24-hour reminder, AUDITOR reads, others `403`; component test |
+| P10-08 | `ops` profile (backup/restore/reconcile), anchor file directory, systemd units | Staging: `docker compose run --rm backup`; the anchor file is written |
+| P10-09 | CI: Trivy image scan; prod compose validation (`docker compose config`) | CI green |
+| P10-10 | Full staging regression: browser smoke test (HTTPS), SSH and HTTPS Git, ZAP scan against TLS | 0 CSP violations, critical/high 0 |
+| P10-11 | DR drill | Backup → stack deleted → new installation → restore → sign-in, MFA, `git clone`, reconciliation clean; duration measurement |
+| P10-12 | Installation and DR guides, README, test report | – |
+| P10-13 | Installation on the company server | When the server arrives; installation with the guide and smoke test (open dependency) |
 
-## 5. Tamamlanma kriterleri
+## 5. Completion criteria
 
-| # | Kriter | Beklenen |
+| # | Criterion | Expected |
 |---|---|---|
-| J1 | TLS | Yalnızca HTTPS (80 yönlendirir), TLS 1.2/1.3, HSTS; sertifika dosyadan; Git HTTPS çalışıyor |
-| J2 | Secret'lar | Üretim yapılandırmasında ortam değişkeninde secret yok; `docker inspect` ve imajlarda secret görünmüyor |
-| J3 | Migration | API DDL yetkisi olmadan çalışıyor; migration ayrı işte |
-| J4 | Sertleştirme | Root olmayan, salt okunur, yetenekler kapalı, limitler ve log döndürme tüm servislerde; Trivy'de düzeltilebilir kritik/yüksek yok |
-| J5 | Ağ | PostgreSQL ve iç API dışarı kapalı; yalnızca `api` SMTP çıkışında; izin listesi çalışıyor |
-| J6 | E-posta | TLS'li SMTP sertifika doğrulamasıyla çalışıyor; yanlış CA reddediliyor |
-| J7 | Alarmlar | Her koşul alarm açıyor ve kapatıyor; e-posta yalnızca durum değişince ve 24 saatte bir hatırlatma |
-| J8 | Staging regresyonu (çıkış kriteri) | Duman testi, Git (HTTPS ve SSH), ZAP staging'de geçiyor |
-| J9 | DR tatbikatı (çıkış kriteri) | Belgelenmiş ve başarılı; süre kayıtlı |
-| J10 | Kılavuzlar (çıkış kriteri) | Kurulum, güncelleme, geri dönüş, yedek, DR, secret rotasyonu `docs/` altında |
-| J11 | Mevcut testler | Faz 1–9 testleri geçer; CI yeşil |
+| J1 | TLS | HTTPS only (80 redirects), TLS 1.2/1.3, HSTS; certificate from a file; Git HTTPS works |
+| J2 | Secrets | No secrets in environment variables in the production configuration; secrets not visible in `docker inspect` or images |
+| J3 | Migration | The API runs without DDL privileges; migration in a separate job |
+| J4 | Hardening | Non-root, read-only, capabilities dropped, limits and log rotation on all services; no fixable critical/high findings in Trivy |
+| J5 | Network | PostgreSQL and the internal API closed to the outside; only `api` on SMTP egress; the allowlist works |
+| J6 | Email | SMTP with TLS works with certificate verification; a wrong CA is rejected |
+| J7 | Alerts | Every condition opens and closes an alert; email only when the state changes and a reminder once every 24 hours |
+| J8 | Staging regression (exit criterion) | Smoke test, Git (HTTPS and SSH), ZAP pass on staging |
+| J9 | DR drill (exit criterion) | Documented and successful; duration recorded |
+| J10 | Guides (exit criterion) | Installation, update, rollback, backup, DR, secret rotation under `docs/` |
+| J11 | Existing tests | Phase 1–9 tests pass; CI green |
 
-Sunucuya kurulum (P10-13) sunucu geldiğinde yapılır; J1–J11 staging'de karşılanınca Faz 10 raporu bu açık kalemi açıkça belirtir.
+Installation on the server (P10-13) is done when the server arrives; when J1–J11 are met on staging, the Phase 10 report states this open item explicitly.

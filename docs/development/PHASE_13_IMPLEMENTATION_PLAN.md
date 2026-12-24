@@ -1,55 +1,55 @@
-# Faz 13: Push'ta Secret Taraması Uygulama Planı
+# Phase 13: Secret Scanning on Push Implementation Plan
 
-> **Durum:** Uygulandı, ürün sahibi onayladı (2026-12-12) ([test raporu](PHASE_13_TEST_REPORT.md)) · **Tarih:** 2026-12-12 · **Onay:** ürün sahibi (Faz 12 onayı ve "çalışmalara başlayabilirsin"; sıra 2026-12-08'de konuşulmuştu)
-> İlgili: [ADR-064](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-064) · [ADR-040](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-040) §7 · [ADR-060](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-060) §8 · [GIT_ENGINE_DESIGN](../architecture/GIT_ENGINE_DESIGN.md) §9 · [SECURITY_ARCHITECTURE](../architecture/SECURITY_ARCHITECTURE.md) §6
+> **Status:** Implemented, approved by the product owner (2026-12-12) ([test report](PHASE_13_TEST_REPORT.md)) · **Date:** 2026-12-12 · **Approval:** product owner (Phase 12 approval and "you can start the work"; the order had been discussed on 2026-12-08)
+> Related: [ADR-064](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-064) · [ADR-040](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-040) §7 · [ADR-060](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-060) §8 · [GIT_ENGINE_DESIGN](../architecture/GIT_ENGINE_DESIGN.md) §9 · [SECURITY_ARCHITECTURE](../architecture/SECURITY_ARCHITECTURE.md) §6
 
-Faz 13, API anahtarı, parola veya `.env` dosyası içeren bir push'u, sunucuya ve diğer klonlara ulaşmadan durdurur. Push yapan kişiye neyin nerede bulunduğunu (değeri göstermeden) ve ne yapması gerektiğini Türkçe anlatır.
+Phase 13 stops a push that contains an API key, a password or a `.env` file before it reaches the server and other clones. It tells the person who pushed, in Turkish, what was found where (without showing the value) and what they need to do.
 
-## 1. Kararlar
+## 1. Decisions
 
-| # | Karar | Kaynak |
+| # | Decision | Source |
 |---|---|---|
-| 1 | Tarama pre-receive kararında, dal korumasından sonra; yalnızca bu push'la gelen commit'lerin eklenen satırları | ADR-064 §1 |
-| 2 | Kendi kural listemiz (bağımlılık yok); yer tutucular, kilit dosyaları, küçültülmüş ve ikili dosyalar sayılmaz | §2 |
-| 3 | Bulguda ret; en fazla 20 bulgu, maskeli önizleme, Türkçe çözüm adımları | §3 |
-| 4 | `tayyar:allow-secret` satır işareti; repo ayarında kapatma (varsayılan açık, audit'li) | §4 |
-| 5 | 30 sn / 64 MB / 4 KB satır sınırı; aşılırsa uyarıyla kabul ve audit | §5 |
-| 6 | Audit'te kural, yol, satır, commit var; değer yok | §6 |
+| 1 | Scanning in the pre-receive decision, after branch protection; only the added lines of the commits brought by this push | ADR-064 §1 |
+| 2 | Our own rule list (no dependency); placeholders, lock files, minified and binary files do not count | §2 |
+| 3 | Rejection on a finding; at most 20 findings, masked preview, remediation steps in Turkish | §3 |
+| 4 | `tayyar:allow-secret` line marker; can be turned off in the repository settings (on by default, audited) | §4 |
+| 5 | 30 s / 64 MB / 4 KB line limit; if exceeded, accepted with a warning and audited | §5 |
+| 6 | The audit log has the rule, path, line, commit; no value | §6 |
 
-## 2. Veri modeli (migration `phase13_secret_scan`)
+## 2. Data model (migration `phase13_secret_scan`)
 
-| Tablo | Değişiklik |
+| Table | Change |
 |---|---|
 | `repositories` | + `secret_scan_enabled boolean not null default true` |
 
 ## 3. API
 
-| Uç | Değişiklik | İzin |
+| Endpoint | Change | Permission |
 |---|---|---|
-| `GET …/repos/:ns/:repo` | yanıtta `secretScanEnabled` | `repository.read` |
-| `PATCH …/repos/:ns/:repo` | `secretScanEnabled` alanı; değişiklik `repository.secret_scan_changed` audit'i | `repository.settings` |
-| İç: `POST /internal/hooks/pre-receive` | karara secret taraması eklenir | hook token |
+| `GET …/repos/:ns/:repo` | `secretScanEnabled` in the response | `repository.read` |
+| `PATCH …/repos/:ns/:repo` | `secretScanEnabled` field; a change writes the `repository.secret_scan_changed` audit record | `repository.settings` |
+| Internal: `POST /internal/hooks/pre-receive` | secret scanning is added to the decision | hook token |
 
-## 4. İş kalemleri
+## 4. Work items
 
-| ID | İş | Test |
+| ID | Work | Test |
 |---|---|---|
-| P13-01 | Kural motoru: kurallar, yer tutucu ayıklama, entropi, `tyrp_` doğrulaması, maskeleme, satır işareti, dosya atlama | birim: her kural için doğru/yanlış pozitif |
-| P13-02 | Diff okuyucu: `git log -p -U0 --not --all` çıktısını commit/dosya/satıra ayırır; sınırlar | birim (örnek çıktı) + e2e |
-| P13-03 | pre-receive entegrasyonu, Türkçe mesaj, audit | e2e: ret, işaretle kabul, mevcut commit yeniden taranmaz, audit'te değer yok |
-| P13-04 | `secret_scan_enabled` kolonu, PATCH, audit | e2e: yetki, kapalıyken kabul |
-| P13-05 | Repo ayarları: "Güvenlik" kartında tarama anahtarı | bileşen testi |
-| P13-06 | Dokümanlar: SECURITY §6, GIT_ENGINE §9, README'de "push reddedildi" yardımı | – |
-| P13-07 | Duman testi: secret içeren push reddi, işaretle kabul; test raporu | duman testi, 0 CSP ihlali |
+| P13-01 | Rule engine: rules, placeholder filtering, entropy, `tyrp_` validation, masking, line marker, file skipping | unit: true/false positives for every rule |
+| P13-02 | Diff reader: splits the `git log -p -U0 --not --all` output into commits/files/lines; limits | unit (sample output) + e2e |
+| P13-03 | pre-receive integration, Turkish message, audit | e2e: rejection, acceptance with the marker, an existing commit is not rescanned, no value in the audit log |
+| P13-04 | `secret_scan_enabled` column, PATCH, audit | e2e: permissions, acceptance when off |
+| P13-05 | Repository settings: scanning toggle in the "Security" card | component test |
+| P13-06 | Docs: SECURITY §6, GIT_ENGINE §9, "push rejected" help in the README | – |
+| P13-07 | Smoke test: rejection of a push containing a secret, acceptance with the marker; test report | smoke test, 0 CSP violations |
 
-## 5. Çıkış kriterleri
+## 5. Exit criteria
 
-| # | Kriter |
+| # | Criterion |
 |---|---|
-| M1 | Bilinen biçimde bir secret içeren push reddedilir; mesajda dosya:satır ve kural var, değer yok |
-| M2 | Yer tutucular ve `.env.example` push'u durdurmaz |
-| M3 | `tayyar:allow-secret` işaretli satır push'u durdurmaz |
-| M4 | Tarama kapalı repoda push kabul edilir; açma/kapama audit'te |
-| M5 | Sunucuda zaten olan commit'ler yeniden taranmaz (yeni dal açmak eski secret'la reddedilmez) |
-| M6 | Audit ve loglarda secret değeri yok (testle aranır) |
-| M7 | Sınır aşımında push uyarıyla kabul edilir ve audit'e yazılır |
+| M1 | A push containing a secret in a known format is rejected; the message has file:line and the rule, no value |
+| M2 | Placeholders and `.env.example` do not stop the push |
+| M3 | A line marked with `tayyar:allow-secret` does not stop the push |
+| M4 | In a repository with scanning off, the push is accepted; turning it on/off is in the audit log |
+| M5 | Commits already on the server are not rescanned (creating a new branch with an old secret is not rejected) |
+| M6 | No secret value in the audit log or logs (searched for by a test) |
+| M7 | When a limit is exceeded, the push is accepted with a warning and written to the audit log |

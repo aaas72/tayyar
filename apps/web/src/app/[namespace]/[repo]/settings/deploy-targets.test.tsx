@@ -33,7 +33,7 @@ const target = (id: string, over: object = {}) => ({
 });
 const COMMAND = "curl -fsSL https://git.example.test/api/v1/deploy/connect/AbCdEfGhIjKlMnOpQrStUvWx | sh";
 
-/** "Sunucu bağla" (ADR-082). */
+/** "Connect a server" (ADR-082). */
 describe("DeployTargets", () => {
   it("lists servers: never seen, deployed, and failed with the reason", async () => {
     mockApi({

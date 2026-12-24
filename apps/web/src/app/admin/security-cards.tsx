@@ -15,9 +15,9 @@ const SUMMARY = "/api/v1/admin/security/summary";
 const POLL_MS = 3000;
 
 /**
- * "Güvenlik açığı veritabanı" (ADR-074 §9, ADMIN): per ecosystem when and
+ * "Vulnerability database" (ADR-074 §9, ADMIN): per ecosystem when and
  * how the OSV data was last updated, the last error, an archive upload and,
- * with the online download configured, "Şimdi güncelle". Imports run in the
+ * with the online download configured, "Update now". Imports run in the
  * background; the card polls while one runs.
  */
 export function AdvisoryCard() {

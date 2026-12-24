@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import request from 'supertest';
-import { AuditLogPageSchema, CreateUserResponseSchema, DELETED_USER_DISPLAY_NAME, UserListSchema } from '@tayyar/shared';
+import { AuditLogPageSchema, CreateUserResponseSchema, DELETED_USER_DISPLAY_NAMES, UserListSchema } from '@tayyar/shared';
 import type { SystemRole, User } from '../src/generated/prisma/client.js';
 import {
   ORIGIN,
@@ -405,7 +405,7 @@ describe('Admin user management (e2e)', () => {
       expect(res.body).toEqual({ outcome: 'anonymized' });
 
       const row = await t.prisma.user.findUniqueOrThrow({ where: { id: user.id } });
-      expect(row).toMatchObject({ status: 'DEACTIVATED', displayName: DELETED_USER_DISPLAY_NAME, passwordHash: null });
+      expect(row).toMatchObject({ status: 'DEACTIVATED', displayName: DELETED_USER_DISPLAY_NAMES.tr, passwordHash: null });
       expect(row.username).toMatch(/^silinmis-[0-9a-f]{20}$/);
       expect(row.email).toBe(`${row.username}@deleted.invalid`);
       await as(t, s).get('/api/v1/auth/session').expect(401);

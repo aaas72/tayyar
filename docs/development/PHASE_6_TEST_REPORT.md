@@ -1,119 +1,119 @@
-# Faz 6 Test Raporu: Arayüz Tasarımı ve Pull Request
+# Phase 6 Test Report: Interface Design and Pull Request
 
-> **Tarih:** 2026-12-06 · **Kapsam:** P6-01 – P6-10 ([plan](PHASE_6_IMPLEMENTATION_PLAN.md), [ADR-041](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-041), [ADR-042](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-042), [ADR-021](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-021)) · **Durum:** Ürün sahibi onayı bekliyor. Faz 7'ye geçilmedi.
+> **Date:** 2026-12-06 · **Scope:** P6-01 – P6-10 ([plan](PHASE_6_IMPLEMENTATION_PLAN.md), [ADR-041](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-041), [ADR-042](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-042), [ADR-021](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-021)) · **Status:** Awaiting product owner approval. Phase 7 not started.
 
-## 1. Özet
+## 1. Summary
 
-Faz 6 kapsamının tamamı uygulandı ve test edildi.
+The entire Phase 6 scope was implemented and tested.
 
-- **Tasarım sistemi (ADR-041):** Bağımlılıksız, CSS değişkeni tabanlı belirteçler (açık/koyu tema), kendi SVG ikon setimiz, `components/ui/` bileşenleri, üst bar, repo başlığı ve sekmeleri. Faz 2–5 ekranlarının tamamı bu bileşenlere taşındı; ham renk sınıfı, `style` ve `dangerouslySetInnerHTML` yok.
-- **Pull request (ADR-042):** Aynı repo içinde branch'ten branch'e PR: oluşturma, liste, detay, başlık/açıklama düzenleme, taslak ve "incelemeye hazır", kapatma ve yeniden açma, `refs/pull/N/head`.
-- **Push ile güncelleme:** Post-receive, branch API'si ve web merge'i aynı `RefUpdates` servisini çağırıyor. Kaynak branch'e push PR'ı güncelliyor (force push işaretleniyor). Hedefe doğrudan push PR'ın head'ini içeriyorsa PR "merge edildi" oluyor. Branch silinmesi ve geri gelmesi zaman çizelgesine yazılıyor.
-- **Merge (ADR-021):** Merge commit veya squash, worktree olmadan (`merge-tree --write-tree` → `commit-tree` → CAS ile `update-ref`), repo advisory lock'u ve satır kilidi altında. Yazar merge eden kullanıcı, committer platform. Çakışmada dosya listesi. Head veya hedef değiştiyse `409`. Audit push ile aynı biçimde.
-- **Sohbet:** Reviewer'lar (en çok 10; repoda inceleme yetkisi olan aktif kullanıcılar), Markdown yorumlar (düzenleme yalnızca yazar, silme yazar veya `repository.settings`, yumuşak silme), olaylar ve yorumlardan oluşan zaman çizelgesi.
-- **Bildirimler:** Reviewer isteği, yorum, kapatma, merge. İş transaction'ında yazılıyor, eylemi yapan kendine almıyor. Liste ve sayaç her okumada repo erişimini yeniden kontrol ediyor. Okunmuş bildirimler 180 gün sonra siliniyor. Üst barda zil, `/notifications` sayfası.
-- **Web:** PR listesi, karşılaştır sayfasından PR açma, PR sayfası (Sohbet / Commit'ler / Değişen dosyalar), merge kutusu, reviewer kenar çubuğu, merge sonrası branch silme ve geri yükleme.
+- **Design system (ADR-041):** Dependency-free tokens based on CSS variables (light/dark theme), our own SVG icon set, `components/ui/` components, top bar, repository header and tabs. All Phase 2–5 screens were moved to these components; no raw color classes, `style` or `dangerouslySetInnerHTML`.
+- **Pull request (ADR-042):** Branch-to-branch PRs within the same repository: creation, list, detail, title/description editing, draft and "ready for review", closing and reopening, `refs/pull/N/head`.
+- **Update by push:** Post-receive, the branch API and the web merge call the same `RefUpdates` service. A push to the source branch updates the PR (a force push is flagged). If a direct push to the target contains the PR's head, the PR becomes "merged". Branch deletion and restoration are written to the timeline.
+- **Merge (ADR-021):** Merge commit or squash, without a worktree (`merge-tree --write-tree` → `commit-tree` → `update-ref` with CAS), under the repository advisory lock and a row lock. The author is the user merging, the committer is the platform. A file list on conflict. `409` if the head or target changed. Audit in the same format as a push.
+- **Conversation:** Reviewers (at most 10; active users with review permission on the repository), Markdown comments (editing only by the author, deletion by the author or `repository.settings`, soft delete), a timeline made of events and comments.
+- **Notifications:** Review request, comment, close, merge. Written in the business transaction; the person performing the action does not receive one. The list and the counter re-check repository access on every read. Read notifications are deleted after 180 days. A bell in the top bar, the `/notifications` page.
+- **Web:** PR list, opening a PR from the compare page, PR page (Conversation / Commits / Files changed), merge box, reviewer sidebar, branch deletion and restore after a merge.
 
-Tek migration: `20261206144300_phase6_pull_requests` (`pnpm db:drift`: "No difference detected"). Yeni npm bağımlılığı yok. `notifications` ayrılmış ad listesine eklendi (`/notifications` sayfasıyla çakışmasın diye).
+A single migration: `20261206144300_phase6_pull_requests` (`pnpm db:drift`: "No difference detected"). No new npm dependency. `notifications` was added to the reserved names list (so it does not collide with the `/notifications` page).
 
-| Paket | Test | Sonuç |
+| Package | Tests | Result |
 |---|---|---|
-| `scripts` (yasak API denetleyicisi) | 6 | ✅ 6/6 |
+| `scripts` (forbidden API checker) | 6 | ✅ 6/6 |
 | `apps/git-ssh` | 24 | ✅ 24/24 |
-| `packages/shared` (Faz 6: +14) | 96 | ✅ 96/96 |
-| `apps/api` unit (Faz 6: +34) | 340 | ✅ 340/340 |
-| `apps/api` e2e (gerçek PostgreSQL 18, gerçek `git`; Faz 6: +76) | 384 | ✅ 384/384 |
-| `apps/web` (Faz 6: +96) | 204 | ✅ 204/204 |
-| Tarayıcı duman testi (`apps/web/scripts/ui-smoke.mjs`, Chrome, production build) | 23 adım | ✅ (bkz. §4) |
-| Docker yığını (`docker compose --profile full`, nginx ve gerçek `sshd`) | 24 adım | ✅ (bkz. §5) |
+| `packages/shared` (Phase 6: +14) | 96 | ✅ 96/96 |
+| `apps/api` unit (Phase 6: +34) | 340 | ✅ 340/340 |
+| `apps/api` e2e (real PostgreSQL 18, real `git`; Phase 6: +76) | 384 | ✅ 384/384 |
+| `apps/web` (Phase 6: +96) | 204 | ✅ 204/204 |
+| Browser smoke test (`apps/web/scripts/ui-smoke.mjs`, Chrome, production build) | 23 steps | ✅ (see §4) |
+| Docker stack (`docker compose --profile full`, nginx and real `sshd`) | 24 steps | ✅ (see §5) |
 
-`pnpm lint` (yasak API kontrolü dahil), `pnpm typecheck`, `pnpm db:drift` ve `pnpm build` temiz.
+`pnpm lint` (including the forbidden API check), `pnpm typecheck`, `pnpm db:drift` and `pnpm build` are clean.
 
 ```bash
 pnpm db:up && pnpm db:migrate
 pnpm lint && pnpm test && pnpm test:e2e && pnpm build
 ```
 
-## 2. Tamamlanma kriterleri (F1–F10) ve testler
+## 2. Completion criteria (F1–F10) and tests
 
-Yeni e2e dosyaları `apps/api/test/` altında: `schema-phase6` (32), `pulls` (16), `pull-ref-updates` (7, gerçek HTTPS push), `pull-merge` (11), `pull-conversation` (9), `scheduler` (+1).
+New e2e files are under `apps/api/test/`: `schema-phase6` (32), `pulls` (16), `pull-ref-updates` (7, real HTTPS push), `pull-merge` (11), `pull-conversation` (9), `scheduler` (+1).
 
-| # | Kriter | Kanıt | Sonuç |
+| # | Criterion | Evidence | Result |
 |---|---|---|---|
-| F1 | Tasarım sistemi | `apps/web`: 48 kontrast testi (23 metin/zemin çifti × açık/koyu, WCAG AA), 24 bileşen testi (menü Escape ve odak dönüşü, dışarı tıklama, `aria-current`, Alert rolleri…), 7 üst bar testi. Tüm ekranlar `components/ui`'dan; ham palet sınıfı ve inline stil taraması boş. Tarayıcı duman testinde 0 CSP ihlali, açık/koyu ekran görüntüleri | ✅ |
-| F2 | PR oluşturma | `pulls`: 5 eşzamanlı oluşturmada numaralar 2–6, çakışma yok; aynı çift için ikinci açık PR `409 pull_request_exists`; `refs/pull/N/head` head commit'te; `422` kaynak/hedef yok, ortak geçmiş yok, yeni commit yok. `schema-phase6`: tek açık PR unique'i, numara ve SHA CHECK'leri | ✅ |
-| F3 | Push ile güncelleme | `pull-ref-updates` (gerçek `git push`): head, merge base, `refs/pull/N/head` ve `pushed` olayı; force push `forced: true`; hedefe doğrudan push ile `MERGED` (yöntem boş, merge eden = push eden, audit `via: push`); aynı push'ta kaynak ve hedef birlikte → önce güncelleme sonra merge; silinip yeniden push edilen kaynak; branch API'siyle silinen kaynak/hedef. Docker yığını: SSH push PR'ı güncelliyor | ✅ |
-| F4 | Merge | `pull-merge`: merge commit parent'ları (hedef, head), birleşik tree, yazar = merge eden, committer = `Tayyar <noreply@…>`, varsayılan mesaj; squash tek parent, head ile aynı tree, commit listeli mesaj; düzenlenmiş mesaj korunuyor; audit `pull_request.merged` + `git.push` (transport `web`, ref ve eski/yeni oid), `pushed_at` | ✅ |
-| F5 | Eşzamanlılık | `pull-merge`: merge sırasında hedefe yazılan commit → `409 target_changed`, araya giren commit yerinde kalıyor, yeniden deneme başarılı; eski head → `409 head_changed`; PR'ın bilmediği kaynak hareketi → `409 head_changed`; iki eşzamanlı merge'den biri `200`, diğeri `409`, tek audit kaydı | ✅ |
-| F6 | Çakışma | `pull-merge`: detayda `conflict` ve `["shared.txt"]`; merge `409 merge_conflict` + `conflicts`, hedef değişmiyor, PR açık kalıyor. `git-writer.spec`: boşluk ve satır sonu içeren dosya adları (`-z`) | ✅ |
-| F7 | İzinler | `pulls`: REPORTER PR açamıyor (`403`), yazar olmayan DEVELOPER başlık değiştiremiyor, yabancı her uçta `404`, ADMIN sistem rolüyle okuyor ama yazamıyor, arşivli repo `403`, PAT scope'ları. `pull-merge`: REPORTER merge edemiyor, yabancı `404`, arşiv `403`, taslak/kapalı/merge edilmiş `409`. `pull-conversation`: REPORTER yorum yapıyor; yorumu yalnızca yazar düzenliyor; yazar veya `repository.settings` siliyor; reviewer olarak REPORTER, yabancı, ADMIN (override sayılmaz) ve yazar reddediliyor | ✅ |
-| F8 | Bildirimler | `pull-conversation`: reviewer isteği yalnızca eklenen reviewer'a; yorum yazar, reviewer'lar ve önceki yorumculara; kapatma ve merge yazar ve reviewer'lara; eylemi yapan hiçbirini almıyor; erişimi kalkan kullanıcıda liste ve sayaç boş, erişim dönünce geri geliyor; silinen repo gizleniyor; okundu, tümü okundu, başkasının bildirimi `404`; PAT ile erişim yok. `scheduler`: 180 günden eski okunmuş bildirimler siliniyor, okunmamışlar kalıyor | ✅ |
-| F9 | Web | `pulls.test.tsx` (13) ve `notifications.test.tsx` (4): liste, oluşturma formu (yalnızca iki branch arasında ve yetkiyle), detay sekmeleri, merge kutusu (yöntem, mesaj, `expectedHeadOid`, `head_changed` mesajı, çakışan dosyalar), taslağı hazır işaretleme, yetkiye göre gizlenen kontroller, onaylı yorum silme, reviewer çıkarma, branch silme (`expectedOid`) ve geri yükleme, zil ve bildirim sayfası. XSS: başlık, açıklama (ham HTML, `javascript:` bağlantı), yorum, olay metni, commit mesajı, bildirim başlığı, çakışan dosya adı yalnızca metin veya sanitize Markdown. Tarayıcı duman testi: gerçek CSP altında aynı akış | ✅ |
-| F10 | Mevcut testler | Faz 1–5 testlerinin tamamı geçiyor; `PullRequestsController`'ın 14 rotası route kapsama testinde (B10); CI yeşil (bkz. §7) | ✅ |
+| F1 | Design system | `apps/web`: 48 contrast tests (23 text/background pairs × light/dark, WCAG AA), 24 component tests (menu Escape and focus return, click outside, `aria-current`, Alert roles…), 7 top bar tests. All screens use `components/ui`; the scan for raw palette classes and inline styles is empty. 0 CSP violations in the browser smoke test, light/dark screenshots | ✅ |
+| F2 | PR creation | `pulls`: with 5 concurrent creations the numbers are 2–6, no collision; a second open PR for the same pair `409 pull_request_exists`; `refs/pull/N/head` at the head commit; `422` for no source/target, no common history, no new commits. `schema-phase6`: single open PR unique constraint, number and SHA CHECKs | ✅ |
+| F3 | Update by push | `pull-ref-updates` (real `git push`): head, merge base, `refs/pull/N/head` and the `pushed` event; force push `forced: true`; `MERGED` by a direct push to the target (method empty, merger = pusher, audit `via: push`); source and target together in the same push → update first, then merge; a source deleted and pushed again; source/target deleted via the branch API. Docker stack: an SSH push updates the PR | ✅ |
+| F4 | Merge | `pull-merge`: merge commit parents (target, head), combined tree, author = merger, committer = `Tayyar <noreply@…>`, default message; squash single parent, same tree as the head, message with the commit list; an edited message is preserved; audit `pull_request.merged` + `git.push` (transport `web`, ref and old/new oid), `pushed_at` | ✅ |
+| F5 | Concurrency | `pull-merge`: a commit written to the target during a merge → `409 target_changed`, the intervening commit stays in place, a retry succeeds; old head → `409 head_changed`; a source movement the PR does not know about → `409 head_changed`; of two concurrent merges one `200`, the other `409`, a single audit record | ✅ |
+| F6 | Conflict | `pull-merge`: `conflict` and `["shared.txt"]` in the detail; merge `409 merge_conflict` + `conflicts`, the target does not change, the PR stays open. `git-writer.spec`: file names containing spaces and line breaks (`-z`) | ✅ |
+| F7 | Permissions | `pulls`: REPORTER cannot open a PR (`403`), a DEVELOPER who is not the author cannot change the title, a stranger gets `404` on every endpoint, ADMIN reads with the system role but cannot write, archived repository `403`, PAT scopes. `pull-merge`: REPORTER cannot merge, stranger `404`, archive `403`, draft/closed/merged `409`. `pull-conversation`: REPORTER comments; only the author edits a comment; the author or `repository.settings` deletes it; REPORTER, a stranger, ADMIN (does not count as an override) and the author are rejected as reviewers | ✅ |
+| F8 | Notifications | `pull-conversation`: a review request only to the added reviewer; a comment to the author, the reviewers and previous commenters; close and merge to the author and reviewers; the person performing the action receives none of them; for a user who lost access the list and the counter are empty, and they come back when access returns; a deleted repository is hidden; read, read all, another user's notification `404`; no access with a PAT. `scheduler`: read notifications older than 180 days are deleted, unread ones remain | ✅ |
+| F9 | Web | `pulls.test.tsx` (13) and `notifications.test.tsx` (4): list, creation form (only between two branches and with permission), detail tabs, merge box (method, message, `expectedHeadOid`, `head_changed` message, conflicting files), marking a draft as ready, controls hidden by permission, comment deletion with confirmation, removing a reviewer, branch deletion (`expectedOid`) and restore, bell and notification page. XSS: title, description (raw HTML, `javascript:` link), comment, event text, commit message, notification title, conflicting file name only as text or sanitized Markdown. Browser smoke test: the same flow under the real CSP | ✅ |
+| F10 | Existing tests | All Phase 1–5 tests pass; the 14 routes of `PullRequestsController` are in the route coverage test (B10); CI green (see §7) | ✅ |
 
-## 3. Mutasyon kontrolleri
+## 3. Mutation checks
 
-Kritik kontroller bilerek bozuldu, ilgili e2e dosyası çalıştırıldı, kod geri alındı (geçici betikle; betik commit'lenmedi):
+Critical checks were broken on purpose, the related e2e file was run, and the code was reverted (with a temporary script; the script was not committed):
 
-| # | Bozulan kontrol | Yakalayan test |
+| # | Broken check | Catching test |
 |---|---|---|
-| M1 | Merge'de beklenen head karşılaştırması kaldırıldı | `pull-merge` › head_changed |
-| M2 | Merge'de `update-ref` CAS sonucu yok sayıldı, güncel değer kullanıldı | `pull-merge` › target_changed |
-| M3 | Eylemi yapan kendine bildirim alıyor | `pull-conversation` › yorum bildirimleri; kapatma ve merge bildirimleri |
-| M4 | Bildirim listesinde erişim filtresi kaldırıldı | `pull-conversation` › erişimi kalkan kullanıcı; silinen repo |
-| M5 | Force push bayrağı hep `false` | `pull-ref-updates` › force push |
-| M6 | Herkes yorumu düzenleyebiliyor | `pull-conversation` › düzenleme ve silme yetkileri |
-| M7 | Reviewer için inceleme yetkisi aranmıyor | `pull-conversation` › reviewer reddi |
+| M1 | Expected head comparison removed from merge | `pull-merge` › head_changed |
+| M2 | The `update-ref` CAS result ignored in merge, the current value used | `pull-merge` › target_changed |
+| M3 | The person performing the action receives a notification themselves | `pull-conversation` › comment notifications; close and merge notifications |
+| M4 | Access filter removed from the notification list | `pull-conversation` › user who lost access; deleted repository |
+| M5 | Force push flag always `false` | `pull-ref-updates` › force push |
+| M6 | Anyone can edit a comment | `pull-conversation` › edit and delete permissions |
+| M7 | Review permission not required for reviewers | `pull-conversation` › reviewer rejection |
 
-7/7 yakalandı.
+7/7 caught.
 
-## 4. Tarayıcı duman testi (P6-10)
+## 4. Browser smoke test (P6-10)
 
-`apps/web/scripts/ui-smoke.mjs`, Chrome (headless), production build (`next start`), gerçek nonce CSP. Faz 2–5 adımlarına ek olarak:
+`apps/web/scripts/ui-smoke.mjs`, Chrome (headless), production build (`next start`), real nonce CSP. In addition to the Phase 2–5 steps:
 
-1. ADMIN karşılaştır sayfasından PR açıyor; başlıkta ve açıklamada XSS yükü (`<img onerror>`, `<script>`, `javascript:` bağlantı) metin olarak görünüyor, çalışmıyor.
-2. Yeni kullanıcı (proje DEVELOPER'ı) reviewer olarak ekleniyor; Markdown yorum (kalın metin) işleniyor; zaman çizelgesinde reviewer isteği; PR listesinde görünüyor.
-3. Reviewer giriş yapınca zilde okunmamış işareti; `/notifications`'da inceleme isteği ve yorum bildirimi; bildirime tıklayınca PR açılıyor ve bildirim okundu oluyor.
-4. Reviewer merge ediyor (merge commit), zaman çizelgesinde merge olayı; "Branch'i sil" ile kaynak branch siliniyor, olay yazılıyor.
+1. ADMIN opens a PR from the compare page; the XSS payload in the title and description (`<img onerror>`, `<script>`, `javascript:` link) appears as text and does not run.
+2. The new user (project DEVELOPER) is added as a reviewer; a Markdown comment (bold text) is rendered; the review request is in the timeline; it appears in the PR list.
+3. When the reviewer signs in, the bell shows an unread marker; `/notifications` shows the review request and comment notifications; clicking a notification opens the PR and the notification becomes read.
+4. The reviewer merges (merge commit), the merge event is in the timeline; the source branch is deleted with "Delete branch" and the event is written.
 
-Sonuç: 23 adımın hepsi geçti, **0 CSP ihlali, 0 beklenmeyen konsol hatası**. `UI_SMOKE_SHOTS` ile PR listesi, PR sayfası (açık ve merge edilmiş) ve bildirim sayfasının açık/koyu ekran görüntüleri alındı ve gözle kontrol edildi.
+Result: all 23 steps passed, **0 CSP violations, 0 unexpected console errors**. With `UI_SMOKE_SHOTS`, light/dark screenshots of the PR list, the PR page (open and merged) and the notification page were taken and checked by eye.
 
-Duman testi kullanıcıları ve geçici ADMIN'ler test sonunda askıya alındı; test API'si ve web süreçleri PID ile durduruldu.
+The smoke test users and temporary ADMINs were suspended at the end of the test; the test API and web processes were stopped by PID.
 
-## 5. Docker yığını (P6-10)
+## 5. Docker stack (P6-10)
 
-`pnpm stack:up` (`docker compose --profile full`, dev override ile `127.0.0.1:8080` ve `127.0.0.1:2222`), gerçek `git` ve `ssh` istemcisi, iki geçici USER (test sonunda askıya alındı, test reposu çöpe taşındı):
+`pnpm stack:up` (`docker compose --profile full`, with the dev override, `127.0.0.1:8080` and `127.0.0.1:2222`), real `git` and `ssh` clients, two temporary USERs (suspended at the end of the test, the test repository moved to the trash):
 
-| Kontrol | Sonuç |
+| Check | Result |
 |---|---|
-| Nginx üzerinden repo, collaborator, HTTPS clone ve feature branch push | ✅ |
-| PR açıldı (`mergeable`), reviewer istendi, yorum yapıldı; reviewer'da 2 okunmamış bildirim | ✅ |
-| Gerçek `sshd` üzerinden kaynak branch'e push: push eden "pull request #1 updated." görüyor, PR head'i ve commit sayısı güncel | ✅ |
-| `refs/pull/1/head` HTTPS ile fetch edilebiliyor ve yeni head'de; `refs/pull/*`'a push reddediliyor | ✅ |
-| Eski head ile merge `409 head_changed`; reviewer merge etti; `main` SSH'tan bakınca merge commit'i | ✅ |
-| Yazar merge bildirimi aldı; kaynak branch merge edilen head'de silindi | ✅ |
-| Zaman çizelgesi: `opened, review_requested, comment, pushed, merged, branch_deleted` | ✅ |
-| PR listesi, PR sayfası, Değişen dosyalar ve `/notifications` nginx üzerinden nonce CSP ile sunuluyor | ✅ |
+| Repository, collaborator, HTTPS clone and feature branch push through Nginx | ✅ |
+| PR opened (`mergeable`), reviewer requested, comment made; 2 unread notifications for the reviewer | ✅ |
+| Push to the source branch through the real `sshd`: the pusher sees "pull request #1 updated.", the PR head and commit count are up to date | ✅ |
+| `refs/pull/1/head` can be fetched over HTTPS and is at the new head; a push to `refs/pull/*` is rejected | ✅ |
+| Merge with the old head `409 head_changed`; the reviewer merged; looking from SSH, `main` is at the merge commit | ✅ |
+| The author received the merge notification; the source branch was deleted at the merged head | ✅ |
+| Timeline: `opened, review_requested, comment, pushed, merged, branch_deleted` | ✅ |
+| PR list, PR page, Files changed and `/notifications` are served through nginx with the nonce CSP | ✅ |
 | `pnpm stack:down` | ✅ |
 
-## 6. Bilinen sınırlar
+## 6. Known limitations
 
-1. **Faz 7'ye kalanlar:** satır yorumları, approve / request changes, zorunlu reviewer'lar ve branch koruma (`is_required` şimdilik hep `false`).
-2. **E-posta bildirimi yok (Faz 9).** Bildirimler yalnızca uygulama içinde; zil dakikada bir, gezinmede ve sekme görünür olunca yenileniyor (push/websocket yok).
-3. **Mergeability önbelleksiz.** Her açık PR detay isteğinde `merge-tree` okuma havuzunda çalışıyor (ADR-042 §6). Çok büyük repolarda detay sayfası yavaşlayabilir; Git zaman aşımı sınırlı.
-4. **Merge, repo kilidini merge süresince tutuyor (ADR-021).** Aynı repoda o sırada başka bir PR yazması (yorum, reviewer, kapatma, push sonrası güncelleme) bekler. Transaction zaman aşımı 60 sn.
-5. **Merge sonrası transaction düşerse ref CAS ile geri alınıyor.** Geri alma da başarısız olursa (bu arada başka bir push) hata loglanıyor; hedef branch merge commit'inde kalır ama PR açık görünür. Pencere çok dar, ama sıfır değil.
-6. **Fast-forward ve rebase merge yok** (ADR-042 §7).
-7. **Bildirim listesinde erişim kontrolü, kullanıcının bildirimi olan her repo için ayrı yapılıyor.** Beklenen ölçekte sorun değil; çok sayıda repodan bildirim alan bir kullanıcıda liste yavaşlar.
-8. **Zaman çizelgesi en yeni 500 öğeyi gösteriyor**; daha eskiler için not çıkıyor, sayfalama yok.
-9. **Yorumlarda harici görsel yok:** sayfa CSP'si (`img-src 'self'`) harici görselleri engelliyor. `@mention` yok.
-10. **Bildirimdeki kullanıcı adı o anki değerdir;** repo yolu ve PR başlığı güncel değerden okunuyor.
-11. **Tarayıcı duman testi ve Docker yığını doğrulaması CI'da çalışmaz** (Chrome ve çalışan yığın gerekir); elle çalıştırıldı.
+1. **Left for Phase 7:** line comments, approve / request changes, required reviewers and branch protection (`is_required` is always `false` for now).
+2. **No email notifications (Phase 9).** Notifications are in-app only; the bell refreshes once a minute, on navigation and when the tab becomes visible (no push/websocket).
+3. **Mergeability is not cached.** On every detail request for an open PR, `merge-tree` runs in the read pool (ADR-042 §6). On very large repositories the detail page may slow down; the Git timeout is bounded.
+4. **A merge holds the repository lock for its duration (ADR-021).** Another PR write in the same repository at that time (comment, reviewer, close, update after a push) waits. The transaction timeout is 60 s.
+5. **If the transaction fails after a merge, the ref is rolled back with CAS.** If the rollback also fails (another push in the meantime), the error is logged; the target branch stays at the merge commit but the PR appears open. The window is very narrow, but not zero.
+6. **No fast-forward or rebase merge** (ADR-042 §7).
+7. **The access check in the notification list is done separately for each repository the user has notifications from.** At the expected scale this is not a problem; for a user who receives notifications from many repositories the list slows down.
+8. **The timeline shows the newest 500 items**; a note appears for older ones, there is no pagination.
+9. **No external images in comments:** the page CSP (`img-src 'self'`) blocks external images. No `@mention`.
+10. **The username in a notification is the value at that time;** the repository path and PR title are read from the current value.
+11. **The browser smoke test and the Docker stack verification do not run in CI** (they need Chrome and a running stack); they were run manually.
 
 ## 7. CI
 
-GitHub Actions `CI` iş akışı her commit'te çalışıyor: lint, typecheck, unit, e2e (PostgreSQL servisi, gerçek `git`), migration drift, build, Docker imajları ve imaj kontrolleri, gerçek `sshd` duman testi, gitleaks.
+The GitHub Actions `CI` workflow runs on every commit: lint, typecheck, unit, e2e (PostgreSQL service, real `git`), migration drift, build, Docker images and image checks, real `sshd` smoke test, gitleaks.
 
-Faz 6 commit'lerinden `6c5bf56` (P6-06) CI'da typecheck'te kırıldı: e2e testinde olay satırlarının tipi daraltılmıştı (`role` alanı). Yerelde tsc commit'ten önce çalıştırılmamıştı. `29cb4c1`'de düzeltildi. Aynı çalıştırmada PostgreSQL'i durdurma adımı da `.env` olmadığı için ikinci bir hata veriyordu (veritabanı hiç başlatılmamıştı); adım artık `.env` yoksa atlanıyor.
+Of the Phase 6 commits, `6c5bf56` (P6-06) broke in CI at typecheck: the type of the event rows had been narrowed in an e2e test (the `role` field). tsc had not been run locally before the commit. Fixed in `29cb4c1`. In the same run, the step that stops PostgreSQL also gave a second error because there was no `.env` (the database had never been started); the step is now skipped if there is no `.env`.
 
-P6-07, P6-08, P6-09 ve P6-10 commit'lerinin hepsinde CI başarılı. Son kod commit'i `5b4ca67` için çalıştırma 47666815262: **üç iş de başarılı** (lint/typecheck/test/build; Docker imajları ve imaj kontrolleri; gitleaks).
+CI succeeded on all of the P6-07, P6-08, P6-09 and P6-10 commits. Run 47666815262 for the last code commit `5b4ca67`: **all three jobs succeeded** (lint/typecheck/test/build; Docker images and image checks; gitleaks).

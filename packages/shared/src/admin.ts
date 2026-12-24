@@ -61,8 +61,11 @@ export type DeleteUserRequest = z.infer<typeof DeleteUserRequestSchema>;
 export const DeleteUserOutcomeSchema = z.enum(['removed', 'anonymized']);
 export const DeleteUserResponseSchema = z.object({ outcome: DeleteUserOutcomeSchema });
 export type DeleteUserResponse = z.infer<typeof DeleteUserResponseSchema>;
-/** Shown for an anonymised user wherever their old work is listed. */
-export const DELETED_USER_DISPLAY_NAME = 'Silinmiş kullanıcı';
+/**
+ * Shown for an anonymised user wherever their old work is listed. Written once,
+ * in the language of the administrator who deletes the account (ADR-085).
+ */
+export const DELETED_USER_DISPLAY_NAMES: Record<Locale, string> = { tr: 'Silinmiş kullanıcı', en: 'Deleted user' };
 
 export const AdminUserSchema = z.object({
   id: z.uuid(),

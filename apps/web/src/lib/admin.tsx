@@ -20,7 +20,7 @@ export interface AdminSection {
  * Administration sections and who sees them. AUDITOR (company owner) reads
  * the overview, projects, maintenance runs and the audit trail but manages
  * nothing (ADR-026, ADR-049 §7, Phase 9 plan §3). The first one is where
- * "Yönetim" leads.
+ * "Administration" leads.
  */
 export const ADMIN_SECTIONS: readonly AdminSection[] = [
   { key: "", id: "overview", href: "/admin", icon: <HomeIcon />, roles: ["ADMIN", "AUDITOR"] },
@@ -34,5 +34,5 @@ export const ADMIN_SECTIONS: readonly AdminSection[] = [
 
 export const adminSectionsFor = (role: Role) => ADMIN_SECTIONS.filter((s) => s.roles.includes(role));
 
-/** Where "Yönetim" leads for this role; null if the role has no administration. */
+/** Where "Administration" leads for this role; null if the role has no administration. */
 export const adminHome = (role: Role): string | null => adminSectionsFor(role)[0]?.href ?? null;

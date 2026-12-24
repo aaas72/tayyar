@@ -34,7 +34,7 @@ const freePort = () =>
     });
   });
 
-/** "Bilgisayarını bağla" (ADR-080): one-time code → script → Git access token. */
+/** "Connect your computer" (ADR-080): one-time code → script → Git access token. */
 describe('Device link (e2e)', () => {
   let t: TestApp;
   let origin: string;

@@ -13,7 +13,7 @@ import { SecurityAlertsService } from './security-alerts.service.js';
 
 /**
  * Dependency security alerts (Phase 22, ADR-074): advisory data, the scan
- * queue, matching and the "Güvenlik" tab.
+ * queue, matching and the "Security" tab.
  */
 @Module({
   imports: [RbacModule, GitModule, NotificationWriterModule, RepositoriesModule, DependencyScanCoreModule],

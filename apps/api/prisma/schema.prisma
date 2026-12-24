@@ -469,7 +469,7 @@ model DeployTarget {
   @@map("deploy_targets")
 }
 
-/// One-time code of "Sunucu bağla" (ADR-082): exchanged once for a deploy token.
+/// One-time code of "Connect a server" (ADR-082): exchanged once for a deploy token.
 model DeployLinkCode {
   id           String    @id @default(uuid(7)) @db.Uuid
   repositoryId String    @map("repository_id") @db.Uuid
@@ -490,7 +490,7 @@ model DeployLinkCode {
   @@map("deploy_link_codes")
 }
 
-/// One-time code of "Bilgisayarını bağla" (ADR-080): exchanged once for a PAT.
+/// One-time code of "Connect your computer" (ADR-080): exchanged once for a PAT.
 /// Only the SHA-256 of the code is stored.
 model DeviceLinkCode {
   id        String    @id @default(uuid(7)) @db.Uuid

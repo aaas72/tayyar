@@ -16,7 +16,7 @@ function plain(res: Response, text: string): string {
   return text;
 }
 
-/** "Bilgisayarını bağla" (ADR-080). */
+/** "Connect your computer" (ADR-080). */
 @Controller('v1')
 export class DeviceLinkController {
   constructor(private readonly links: DeviceLinkService) {}

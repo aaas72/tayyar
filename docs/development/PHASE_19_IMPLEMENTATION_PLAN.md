@@ -1,66 +1,66 @@
-# Faz 19: Bahsetme (Mention) Uygulama Planı
+# Phase 19: Mentions Implementation Plan
 
-> **Durum:** Onaylandı (2026-12-13: "Onaylıyorum, başla"), uygulandı ve onaylandı ([test raporu](PHASE_19_TEST_REPORT.md)) · **Tarih:** 2026-12-13 · **Onay:** Faz 18 onayı ve "#5'e geç"; öneri listesinin yeri ("İmlecin altında"), ayarın kapsamı ("Yalnızca e-postayı") ve takip ("Evet, katılımcı olur") 2026-12-13
+> **Status:** Approved (2026-12-13: "approved, start"), implemented and approved ([test report](PHASE_19_TEST_REPORT.md)) · **Date:** 2026-12-13 · **Approval:** Phase 18 approval and "move on to #5"; position of the suggestion list ("below the cursor"), scope of the setting ("email only") and following ("yes, they become a participant") 2026-12-13
 
-Kaynak: GitHub issue #5, [ADR-070](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-070).
+Source: GitHub issue #5, [ADR-070](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-070).
 
-Issue, PR ve yorumlarda `@kullanıcı` yazınca o kişiye bildirim gider, metinde profil bağlantısı görünür, yazarken öneri listesi açılır.
+Writing `@user` in issues, PRs and comments sends that person a notification, a profile link shows in the text, and a suggestion list opens while typing.
 
-## 1. Kararlar
+## 1. Decisions
 
-| # | Karar | ADR-070 |
+| # | Decision | ADR-070 |
 |---|---|---|
-| 1 | Altı metin: issue ve PR açıklaması, issue ve PR yorumu, inceleme metni, satır yorumu | §1 |
-| 2 | Tek ayrıştırıcı `@tayyar/shared`'da: kullanıcı adı kuralı, e-posta adresi ve kod/bağlantı içi sayılmaz | §2 |
-| 3 | `mentions` tablosu: kaynak başına kişi bir kez; düzenlemede silinmez, yalnızca yeni eklenene bildirim | §3 |
-| 4 | Yalnızca repoyu okuyabilen, aktif, yazar olmayan kişiye bildirim; okuyamayana sessizce yok | §4 |
-| 5 | En çok 50 farklı kişi; fazlası `422 too_many_mentions` | §5 |
-| 6 | Bahsedilen kişi katılımcı olur | §6 |
-| 7 | Zil her zaman; yeni ayar yalnızca e-postayı belirler | §7 |
-| 8 | Okuma yanıtlarında `mentions`; arayüz yalnızca bunlara bağlantı verir | §8 |
-| 9 | Öneri ucu: rolü olan kişiler, en çok 8, göremeyen `404` | §9 |
-| 10 | Liste imlecin altında; konum CSSOM ile, CSP değişmez | §10 |
+| 1 | Six texts: issue and PR description, issue and PR comment, review text, line comment | §1 |
+| 2 | A single parser in `@tayyar/shared`: username rule; email addresses and text inside code/links do not count | §2 |
+| 3 | `mentions` table: a person once per source; not deleted on edit, only newly added people are notified | §3 |
+| 4 | Notification only to active people who can read the repository and are not the author; silently nothing for someone who cannot read | §4 |
+| 5 | At most 50 distinct people; more is `422 too_many_mentions` | §5 |
+| 6 | A mentioned person becomes a participant | §6 |
+| 7 | The bell always; the new setting only controls email | §7 |
+| 8 | `mentions` in read responses; the UI links only these | §8 |
+| 9 | Suggestion endpoint: people with a role, at most 8, `404` for users who cannot see the repository | §9 |
+| 10 | The list below the cursor; position via CSSOM, CSP does not change | §10 |
 
-## 2. Veritabanı
+## 2. Database
 
 Migration `phase19_mentions`:
 
 - `mentions`:
-  - Kolonlar: `id`, `user_id`, `repository_id`, `issue_id` / `pull_request_id` (CHECK: tam biri), `issue_comment_id`, `pr_comment_id`, `review_id`, `review_comment_id` (en çok biri), `created_at`.
-  - Her FK indeksli, `ON DELETE CASCADE`.
-  - Kaynak ve kişi için benzersiz indeks.
-- `notifications.type` CHECK listesine `issue.mentioned` ve `pull_request.mentioned` eklenir.
+  - Columns: `id`, `user_id`, `repository_id`, `issue_id` / `pull_request_id` (CHECK: exactly one), `issue_comment_id`, `pr_comment_id`, `review_id`, `review_comment_id` (at most one), `created_at`.
+  - Every FK indexed, `ON DELETE CASCADE`.
+  - Unique index on source and person.
+- `issue.mentioned` and `pull_request.mentioned` are added to the `notifications.type` CHECK list.
 - `users.email_mentions boolean NOT NULL DEFAULT true`.
 
-`tayyar_app` yetkileri DATABASE_DESIGN kurallarına göre verilir.
+`tayyar_app` grants are given according to the DATABASE_DESIGN rules.
 
-## 3. İş kalemleri
+## 3. Work items
 
-| ID | İş | Test |
+| ID | Work | Test |
 |---|---|---|
-| P19-01 | ADR-070, plan; DATABASE_DESIGN, SECURITY (öneri ucu), yol haritası, issue #5 | – |
-| P19-02 | Paylaşılan: `extractMentions` (kod bloğu, satır içi kod, bağlantı, e-posta, büyük/küçük harf, 50 sınırı), yeni bildirim türleri, `mentionable` şeması | birim |
-| P19-03 | Migration, `MentionService`: metinden kişileri bul, yeni olanları kaydet, okuyabilenlere bildir (aynı transaction'da); altı yazma yoluna bağlanır; katılımcılara eklenir; `email_mentions` | e2e: bildirim, kendinden bahsetme, düzenlemede yalnızca yeni kişi, yeniden ekleme, okuyamayan kişi (bildirim yok, hata yok), 51 kişi `422`, katılımcı olarak sonraki yorum bildirimi, e-posta ayarı, `db:drift` |
-| P19-04 | Okuma yanıtlarında `mentions` (sayfa başına tek sorgu); öneri ucu `mentionable` | e2e: var olmayan ad listede yok; öneri yalnızca rolü olanlar, ADMIN/AUDITOR yok, göremeyen `404`, en çok 8 |
-| P19-05 | Arayüz: Markdown'da `@ad` → `/<ad>` bağlantısı (yalnızca `mentions` içindekiler; kod ve bağlantı içinde değil); bildirim metinleri; ayarlarda e-posta seçeneği | bileşen testleri (XSS: `@<img…>` ve bağlantıya gömülü HTML; kod bloğu; e-posta adresi) |
-| P19-06 | Arayüz: öneri listesi bileşeni (imleç konumu, ok tuşları, Enter, Esc, ekran okuyucu için `combobox`/`listbox`), altı metin alanına eklenir; `too_many_mentions` mesajı | bileşen testleri |
-| P19-07 | Duman testi, test raporu, `PROJECT_STATUS` | duman testi, 0 CSP ihlali |
+| P19-01 | ADR-070, plan; DATABASE_DESIGN, SECURITY (suggestion endpoint), roadmap, issue #5 | – |
+| P19-02 | Shared: `extractMentions` (code block, inline code, link, email, case, 50 limit), new notification types, `mentionable` schema | unit |
+| P19-03 | Migration, `MentionService`: find people in the text, record new ones, notify those who can read (in the same transaction); wired into the six write paths; added to participants; `email_mentions` | e2e: notification, mentioning oneself, only the new person on edit, re-adding, a person who cannot read (no notification, no error), 51 people `422`, next comment notification as a participant, email setting, `db:drift` |
+| P19-04 | `mentions` in read responses (one query per page); suggestion endpoint `mentionable` | e2e: a non-existent name is not in the list; suggestions only for people with a role, no ADMIN/AUDITOR, `404` for users who cannot see the repository, at most 8 |
+| P19-05 | UI: `@name` → `/<name>` link in Markdown (only those in `mentions`; not inside code and links); notification texts; email option in settings | component tests (XSS: `@<img…>` and HTML embedded in a link; code block; email address) |
+| P19-06 | UI: suggestion list component (cursor position, arrow keys, Enter, Esc, `combobox`/`listbox` for screen readers), added to the six text fields; `too_many_mentions` message | component tests |
+| P19-07 | Smoke test, test report, `PROJECT_STATUS` | smoke test, 0 CSP violations |
 
-## 4. Çıkış kriterleri
+## 4. Exit criteria
 
-| # | Kriter |
+| # | Criterion |
 |---|---|
-| M1 | Altı metnin hepsinde `@ad` yazılınca o kişiye zil bildirimi gider; e-posta ayara göre gider. Kod bloğunda, satır içi kodda, bağlantıda ve e-posta adresinde sayılmaz |
-| M2 | Düzenlemede yalnızca yeni eklenen kişiye bildirim gider; çıkarılıp yeniden eklenen kişiye ikinci bildirim gitmez |
-| M3 | Repoyu okuyamayan kişiye bildirim gitmez, yanıt erişimini belli etmez, öneri listesinde görünmez; kendinden bahsetmek bildirim üretmez |
-| M4 | 50'den fazla farklı kişi `422 too_many_mentions`; metin kaydedilmez, arayüz mesaj gösterir |
-| M5 | Bahsedilen kişi sonraki yorum, kapanma ve birleştirme bildirimlerini alır |
-| M6 | Metinde yalnızca var olan kullanıcılar `/<ad>` bağlantısı olur; kullanıcı adı ve metin HTML/JS enjekte edemez (XSS testi) |
-| M7 | `@` yazınca liste imlecin altında açılır, yalnızca repoda rolü olanları gösterir; klavyeyle kullanılır |
-| M8 | Duman testinde bahsetme akışı; 0 CSP ihlali |
+| M1 | Writing `@name` in any of the six texts sends that person a bell notification; email goes according to the setting. It does not count in a code block, inline code, a link or an email address |
+| M2 | On edit only newly added people are notified; a person removed and added again does not get a second notification |
+| M3 | A person who cannot read the repository is not notified, the response does not reveal their access, and they do not show in the suggestion list; mentioning oneself produces no notification |
+| M4 | More than 50 distinct people is `422 too_many_mentions`; the text is not saved, the UI shows a message |
+| M5 | A mentioned person receives the following comment, close and merge notifications |
+| M6 | Only existing users become `/<name>` links in the text; usernames and text cannot inject HTML/JS (XSS test) |
+| M7 | Typing `@` opens the list below the cursor, showing only people with a role in the repository; usable with the keyboard |
+| M8 | Mention flow in the smoke test; 0 CSP violations |
 
-## 5. Riskler
+## 5. Risks
 
-- **Ayrıştırıcı ile Markdown'ın ayrışması:** sunucu remark kullanmıyor. Uç durumlar (ham HTML, iç içe listede kod) için ayrıştırıcıya Markdown örnekleriyle birim testi yazılır. Ayrıştıkları yerde arayüz bağlantı vermez.
-- **İmleç konumu:** görünmez kopya yöntemi tarayıcılar arasında piksel farkı verebilir. Liste kaysa da çalışır; duman testinde masaüstü ve dar ekran kontrol edilir.
-- **Okuma maliyeti:** her metin ayrıştırılır, kullanıcı adları sayfa başına tek sorguyla bulunur. Uzun yorum dizilerinde ölçülür.
+- **Parser and Markdown disagreeing:** the server does not use remark. For edge cases (raw HTML, code in nested lists), unit tests with Markdown samples are written for the parser. Where they disagree, the UI does not render a link.
+- **Cursor position:** the invisible mirror method can differ by pixels between browsers. The list still works if it shifts; desktop and narrow screens are checked in the smoke test.
+- **Read cost:** every text is parsed; usernames are looked up with one query per page. Measured on long comment threads.

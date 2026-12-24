@@ -212,7 +212,7 @@ export class IssuesController {
     return this.labels.create(grant, auth, body, client);
   }
 
-  /** "Önerilen etiketleri ekle": the ones not there yet. */
+  /** "Add suggested labels": the ones not there yet. */
   @Post(':namespace/:repo/labels/suggested')
   @HttpCode(HttpStatus.OK)
   @AllowPat('api:write')

@@ -6,13 +6,13 @@ A self-hosted Git platform for teams that are not full of developers: repositori
 
 ![Repository page](docs/screenshots/repository.png)
 
-> **Status: pre-1.0.** The feature set below is implemented and tested, and the installation was rehearsed on a clean server, but the project has not run in production yet. The interface is in Turkish; an English interface is planned. Most design documents are in Turkish.
+> **Status: pre-1.0.** The feature set below is implemented and tested, and the installation was rehearsed on a clean server, but the project has not run in production yet. The interface is in English and Turkish: each person picks a language, and e-mails and server messages follow it. A new installation opens in English; set `TAYYAR_DEFAULT_LOCALE=tr` for a Turkish-speaking team.
 
 ## Why another Git platform
 
 Tayyar was built for a company where most people who write code are not software engineers. Two things shaped it:
 
-- **Git should not be the hard part.** `Bilgisayarını bağla` ("connect your computer") gives a one-line command that sets the git identity and stores an access key, so nobody copies tokens or edits git config. `Sunucu bağla` ("connect a server") does the same for deployment: paste one command on a VPS and the server follows a branch.
+- **Git should not be the hard part.** **Connect your computer** gives a one-line command that sets the git identity and stores an access key, so nobody copies tokens or edits git config. **Connect a server** does the same for deployment: paste one command on a VPS and the server follows a branch.
 - **The company keeps its code.** One server, one database, no external services, no telemetry. Vulnerability data is matched locally; package lists never leave the server.
 
 If you need forks, webhooks, a package registry or SSO today, use Gitea, Forgejo or GitLab. See [what is missing](#what-is-missing).

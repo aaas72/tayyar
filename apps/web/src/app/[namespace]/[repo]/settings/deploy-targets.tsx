@@ -27,7 +27,7 @@ export function isOnline(target: Pick<DeployTarget, "lastSeenAt">, now = Date.no
 }
 
 /**
- * "Sunucu bağla" (ADR-082): servers that pull one branch of this repository
+ * "Connect a server" (ADR-082): servers that pull one branch of this repository
  * with a read-only token. A one-time command, pasted once on the server, sets
  * it up; from then on the server updates itself within about a minute.
  */

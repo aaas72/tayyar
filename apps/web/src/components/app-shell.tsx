@@ -141,7 +141,7 @@ function sectionGroup(user: User, pathname: string, m: Messages): { label: strin
   return null;
 }
 
-/** "Yönetim / Kullanıcılar" in the bar on administration and settings pages (wide screens). */
+/** "Administration / Users" in the bar on administration and settings pages (wide screens). */
 function SectionCrumb({ user, pathname }: { user: User; pathname: string }) {
   const m = useMessages();
   const group = sectionGroup(user, pathname, m);

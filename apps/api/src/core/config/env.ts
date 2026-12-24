@@ -205,8 +205,8 @@ const EnvSchema = z.object({
     .refine((v) => /^https?:\/\//.test(v), 'http(s) only')
     .transform((v) => v.replace(/\/+$/, ''))
     .default('https://osv-vulnerabilities.storage.googleapis.com'),
-  /** Language of e-mails and server messages for people who have not chosen one (ADR-084). */
-  TAYYAR_DEFAULT_LOCALE: z.enum(['tr', 'en']).default('tr'),
+  /** Language of e-mails and server messages for people who have not chosen one (ADR-084); English when unset (ADR-085). */
+  TAYYAR_DEFAULT_LOCALE: z.enum(['tr', 'en']).default('en'),
   /** Hour of the day (UTC) the nightly repository maintenance starts (ADR-081); 0 = 03:00 in Istanbul. */
   REPO_MAINTENANCE_HOUR_UTC: z.coerce.number().int().min(0).max(23).default(0),
   /** Periodic cleanup jobs (ADR-030). */

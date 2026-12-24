@@ -85,7 +85,7 @@ export class CiTriggerService {
   }
 
   /**
-   * A new run for the commit of `run` (ADR-060 §1 "yeniden çalıştırma"),
+   * A new run for the commit of `run` (ADR-060 §1, re-run),
    * with the configuration as it is in that commit.
    */
   async rerun(

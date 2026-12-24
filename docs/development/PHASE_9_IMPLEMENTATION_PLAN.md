@@ -1,83 +1,83 @@
-# Faz 9: Yönetim ve Güvenlik Uygulama Planı
+# Phase 9: Administration and Security Implementation Plan
 
-> **Durum:** Uygulanıyor · **Tarih:** 2026-12-06 · **Onay:** ürün sahibi (Faz 8 onayı: "faz 8'i onaylıyorum"; Q4: SMTP var, ayarla bağlanır; snapshot'sız yedek; Q8 ertelendi)
-> İlgili: [ADR-048](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-048) · [ADR-049](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-049) · [ADR-050](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-050) · [ADR-031](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-031) · [SECURITY_ARCHITECTURE §8, §11, §13](../architecture/SECURITY_ARCHITECTURE.md) · [DATABASE_DESIGN §3.2](../architecture/DATABASE_DESIGN.md#32-veritabanı-rolleri-adr-028)
+> **Status:** In progress · **Date:** 2026-12-06 · **Approval:** product owner (Phase 8 approval: "I approve phase 8"; Q4: SMTP is available, connected via settings; backup without snapshots; Q8 postponed)
+> Related: [ADR-048](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-048) · [ADR-049](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-049) · [ADR-050](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-050) · [ADR-031](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-031) · [SECURITY_ARCHITECTURE §8, §11, §13](../architecture/SECURITY_ARCHITECTURE.md) · [DATABASE_DESIGN §3.2](../architecture/DATABASE_DESIGN.md#32-database-roles-adr-028)
 
-Faz 9 platformu işletilebilir ve denetlenebilir yapar: birleşik yönetim paneli, audit arayüzü ve hash zinciriyle mühürleme, e-posta (self-servis parola sıfırlama, bildirimler), şifreli tutarlı yedek, geri yükleme ve uzlaştırma, güvenlik testleri.
+Phase 9 makes the platform operable and auditable: a unified admin panel, an audit interface and sealing with a hash chain, email (self-service password reset, notifications), encrypted consistent backup, restore and reconciliation, security tests.
 
-## 1. Kararlar
+## 1. Decisions
 
-| # | Karar | Kaynak |
+| # | Decision | Source |
 |---|---|---|
-| 1 | SMTP ayarla bağlanır; boşsa e-posta kapalı, davranış Faz 8 ile aynı | ADR-048 §1 |
-| 2 | E-postalar outbox'tan, düz metin, sabit şablonlar; `nodemailer` | ADR-048 §2–4 |
-| 3 | "Şifremi unuttum": her durumda aynı `202`, 30 dk token, hesap ve IP limitleri | ADR-048 §5 |
-| 4 | Bildirim e-postaları kullanıcı ayarıyla (varsayılan açık) | ADR-048 §6 |
-| 5 | Audit hash zinciri veritabanında `SECURITY DEFINER` fonksiyonla; ayrı rol yok | ADR-049 §1–2 |
-| 6 | 5 dk'da bir mühür, günlük doğrulama, çapa dosyası | ADR-049 §3–5 |
-| 7 | Audit dışa aktarma CSV/NDJSON, formül enjeksiyonu korumalı, audit'e yazılır | ADR-049 §6 |
-| 8 | Yedek: yazma dondurma + `pg_dump` + repo başına `git bundle`, AES-256-GCM, imzalı manifest | ADR-050 §2–4 |
-| 9 | Geri yükleme yalnızca boş hedefe; ardından `fsck` ve uzlaştırma | ADR-050 §6–7 |
-| 10 | RPO/RTO hedefi yok (Q8 ertelendi); zamanlama sunucuda | ADR-050 §1 |
+| 1 | SMTP is connected via settings; if empty, email is off and behavior is the same as in Phase 8 | ADR-048 §1 |
+| 2 | Emails go from the outbox, plain text, fixed templates; `nodemailer` | ADR-048 §2–4 |
+| 3 | "Forgot password": the same `202` in every case, 30 min token, account and IP limits | ADR-048 §5 |
+| 4 | Notification emails controlled by a user setting (on by default) | ADR-048 §6 |
+| 5 | Audit hash chain in the database with a `SECURITY DEFINER` function; no separate role | ADR-049 §1–2 |
+| 6 | A seal every 5 min, daily verification, anchor file | ADR-049 §3–5 |
+| 7 | Audit export as CSV/NDJSON, protected against formula injection, written to the audit log | ADR-049 §6 |
+| 8 | Backup: write freeze + `pg_dump` + one `git bundle` per repository, AES-256-GCM, signed manifest | ADR-050 §2–4 |
+| 9 | Restore only into an empty target; then `fsck` and reconciliation | ADR-050 §6–7 |
+| 10 | No RPO/RTO target (Q8 postponed); scheduling on the server | ADR-050 §1 |
 
-## 2. Akışlar
+## 2. Flows
 
-**Parola sıfırlama:** Giriş → "Şifremi unuttum" → `POST /auth/password/forgot {login}` → `202` → (hesap uygunsa ve limit aşılmadıysa) aynı transaction'da token (`RESET`, 30 dk) + şifreli outbox satırı + audit → gönderici e-postayı yollar → bağlantı `/setup-password#token=…` → yeni parola → tüm oturumlar iptal.
+**Password reset:** Sign in → "Forgot password" → `POST /auth/password/forgot {login}` → `202` → (if the account is eligible and the limit is not exceeded) in the same transaction a token (`RESET`, 30 min) + encrypted outbox row + audit → the sender sends the email → link `/setup-password#token=…` → new password → all sessions revoked.
 
-**Mühürleme:** Zamanlayıcı → advisory lock → `SELECT audit_seal(5000)` → son `{seq, hash}` çapa dosyasına eklenir. Doğrulama: `audit_verify()` + çapa satırlarının karşılaştırılması → `maintenance_runs`.
+**Sealing:** Scheduler → advisory lock → `SELECT audit_seal(5000)` → the last `{seq, hash}` is appended to the anchor file. Verification: `audit_verify()` + comparison of the anchor lines → `maintenance_runs`.
 
-**Yedek:** `backup` → dondurma dosyası → bekleme → `pg_dump` → repo bundle'ları → dondurma kalkar → şifreleme ve özetler → imzalı manifest → saklama süresi temizliği → `maintenance_runs`.
+**Backup:** `backup` → freeze file → wait → `pg_dump` → repository bundles → freeze lifted → encryption and digests → signed manifest → retention cleanup → `maintenance_runs`.
 
-**Geri yükleme:** `restore <dizin>` → hedef boş mu → manifest imzası → şifre çözme ve özet kontrolü → `pg_restore` → repolar bundle'dan → `git fsck --full` → uzlaştırma raporu.
+**Restore:** `restore <directory>` → is the target empty → manifest signature → decryption and digest check → `pg_restore` → repositories from bundles → `git fsck --full` → reconciliation report.
 
-## 3. API yüzeyi
+## 3. API surface
 
-| Uç | Yetki | Açıklama |
+| Endpoint | Permission | Description |
 |---|---|---|
-| `GET /api/v1/admin/system` | ADMIN, AUDITOR | Sürüm, sayılar (kullanıcı, proje, repo, açık PR), Git storage disk kullanımı (%80 uyarı, %90 kritik), veritabanı boyutu, yazma dondurma, son yedek / uzlaştırma / mühür / doğrulama, SMTP durumu ve son 24 saat e-posta sayıları |
-| `POST /api/v1/admin/system/test-email` | ADMIN | Yöneticinin kendi adresine test e-postası (`admin.email.test`) |
-| `GET /api/v1/admin/projects` | ADMIN, AUDITOR | Tüm projeler: ad, yol, üye ve repo sayısı, oluşturma; arama, sayfalama |
-| `GET /api/v1/admin/audit-logs` | ADMIN, AUDITOR | Mevcut liste + `repositoryId`, `from`, `to`, `actor` (kullanıcı adı), eylem öneki filtreleri |
-| `GET /api/v1/admin/audit-logs/export` | ADMIN, AUDITOR | `format=csv\|ndjson`, aynı filtreler, akış, en çok 100 000 satır, `audit.exported` |
-| `GET /api/v1/admin/audit-logs/chain` | ADMIN, AUDITOR | Son mühür, mühürsüz sayı, geç gelen kayıtlar, son doğrulama |
-| `POST /api/v1/admin/audit-logs/verify` | ADMIN, AUDITOR | Doğrulamayı şimdi çalıştırır (`audit.verified`) |
-| `GET /api/v1/admin/maintenance-runs` | ADMIN, AUDITOR | Yedek, geri yükleme, uzlaştırma, doğrulama çalışmaları ve raporları |
-| `POST /api/v1/admin/reconcile` | ADMIN | Uzlaştırmayı şimdi çalıştırır (yalnızca rapor; `trash/`'e taşıma CLI'da `--apply` ile) |
-| `GET /api/v1/auth/features` | herkes | `{passwordResetByEmail: boolean}` (giriş sayfası için) |
-| `POST /api/v1/auth/password/forgot` | herkes | `{login}` → her zaman `202` |
-| `GET/PATCH /api/v1/user/preferences` | oturum | `{emailNotifications}` |
+| `GET /api/v1/admin/system` | ADMIN, AUDITOR | Version, counts (users, projects, repositories, open PRs), Git storage disk usage (80% warning, 90% critical), database size, write freeze, last backup / reconciliation / seal / verification, SMTP status and email counts for the last 24 hours |
+| `POST /api/v1/admin/system/test-email` | ADMIN | Test email to the administrator's own address (`admin.email.test`) |
+| `GET /api/v1/admin/projects` | ADMIN, AUDITOR | All projects: name, path, member and repository count, creation; search, pagination |
+| `GET /api/v1/admin/audit-logs` | ADMIN, AUDITOR | Existing list + `repositoryId`, `from`, `to`, `actor` (username), action prefix filters |
+| `GET /api/v1/admin/audit-logs/export` | ADMIN, AUDITOR | `format=csv\|ndjson`, same filters, streaming, at most 100 000 rows, `audit.exported` |
+| `GET /api/v1/admin/audit-logs/chain` | ADMIN, AUDITOR | Last seal, unsealed count, late-arriving records, last verification |
+| `POST /api/v1/admin/audit-logs/verify` | ADMIN, AUDITOR | Runs verification now (`audit.verified`) |
+| `GET /api/v1/admin/maintenance-runs` | ADMIN, AUDITOR | Backup, restore, reconciliation, verification runs and their reports |
+| `POST /api/v1/admin/reconcile` | ADMIN | Runs reconciliation now (report only; moving to `trash/` is done in the CLI with `--apply`) |
+| `GET /api/v1/auth/features` | everyone | `{passwordResetByEmail: boolean}` (for the sign-in page) |
+| `POST /api/v1/auth/password/forgot` | everyone | `{login}` → always `202` |
+| `GET/PATCH /api/v1/user/preferences` | session | `{emailNotifications}` |
 
-## 4. İş kalemleri
+## 4. Work items
 
-| ID | İş | Test |
+| ID | Work | Test |
 |---|---|---|
-| P9-01 | ADR-048–050, plan, SECURITY, DATABASE, yol haritası ve durum güncellemesi | – |
-| P9-02 | Audit mühürleme: migration (fonksiyonlar, trigger, indeks), zamanlayıcı işi, çapa dosyası, `maintenance_runs` | e2e: mühür sırası ve hash'in bağımsız hesapla eşleşmesi; `tayyar_app` mühür kolonlarını yazamıyor; migrator ile kurcalanan satır, silinen satır, yeniden hesaplanan zincir (çapa) yakalanıyor; geç gelen kayıt |
-| P9-03 | Audit arayüzü ve dışa aktarma: filtreler, CSV/NDJSON akışı, zincir durumu, doğrulama | e2e: filtreler, AUDITOR/ADMIN dışı `403`, CSV formül kaçışı, `audit.exported`; bileşen testleri (metadata düz metin, XSS) |
-| P9-04 | Yönetim paneli: sistem durumu API'si ve `/admin` özet sayfası, proje listesi, menü | e2e: sayılar, disk eşikleri, yetki; bileşen testleri |
-| P9-05 | E-posta altyapısı: ayarlar, `email_outbox`, gönderici iş, Mailpit, test e-postası | Unit: şablon, header temizliği, tekrar deneme takvimi; e2e: yerel SMTP sunucusuna gerçek gönderim, başarısızlıkta yeniden deneme, gövdenin silinmesi |
-| P9-06 | Self-servis parola sıfırlama: API, limitler, giriş sayfası ve form | e2e: var olan/olmayan hesapta aynı yanıt, limitler, 30 dk, tek kullanım, oturum iptali, askıdaki hesap, e-posta kapalıyken `404`; bileşen testleri |
-| P9-07 | Bildirim e-postaları ve kullanıcı tercihi | e2e: PR olaylarında outbox, tercih kapalıyken yok, askıdaki kullanıcıya yok; bileşen testi |
-| P9-08 | Yedek komutu: dondurma, `pg_dump`, bundle'lar, şifreleme, manifest, saklama; API imajında PostgreSQL istemcisi | Unit: şifreleme (parça değişimi, kesilme, yanlış anahtar), manifest imzası; e2e: dondurma sırasında push ve web yazması `503`, dondurmanın hata durumunda da kalkması |
-| P9-09 | Geri yükleme ve uzlaştırma komutları, uzlaştırma işi ve API'si | e2e: geri yükleme testi (yedek → yeni DB ve storage → `fsck` → aynı veri), uzlaştırmanın her bulgu türü, boş olmayan hedefe geri yüklemenin reddi |
-| P9-10 | Büyük yaygın parola listesi (çevrimdışı) | Unit: listedeki parolalar reddediliyor, büyük/küçük harf |
-| P9-11 | Güvenlik testleri: OWASP ZAP taraması (yığına karşı), CI'da bağımlılık denetimi, başlık/CSRF/XSS regresyonu | ZAP raporu: kritik ve yüksek bulgu yok; `pnpm audit --audit-level high` temiz |
-| P9-12 | Yönetim arayüzü: yedek/uzlaştırma çalışmaları, e-posta durumu; Ayarlar → Bildirimler | Bileşen testleri |
-| P9-13 | Tarayıcı duman testi, Docker yığını, test raporu, README ve runbook | Duman testi: şifremi unuttum → Mailpit → yeni parola; audit filtre ve dışa aktarma; yönetim özeti |
+| P9-01 | ADR-048–050, plan, SECURITY, DATABASE, roadmap and status update | – |
+| P9-02 | Audit sealing: migration (functions, trigger, index), scheduler job, anchor file, `maintenance_runs` | e2e: seal order and hash match an independent computation; `tayyar_app` cannot write the seal columns; a row tampered with by the migrator, a deleted row, a recomputed chain (anchor) are caught; late-arriving record |
+| P9-03 | Audit interface and export: filters, CSV/NDJSON streaming, chain status, verification | e2e: filters, `403` for anyone other than AUDITOR/ADMIN, CSV formula escaping, `audit.exported`; component tests (metadata as plain text, XSS) |
+| P9-04 | Admin panel: system status API and `/admin` overview page, project list, menu | e2e: counts, disk thresholds, permissions; component tests |
+| P9-05 | Email infrastructure: settings, `email_outbox`, sender job, Mailpit, test email | Unit: template, header sanitizing, retry schedule; e2e: real delivery to a local SMTP server, retry on failure, deletion of the body |
+| P9-06 | Self-service password reset: API, limits, sign-in page and form | e2e: same response for existing/non-existing account, limits, 30 min, single use, session revocation, suspended account, `404` when email is off; component tests |
+| P9-07 | Notification emails and user preference | e2e: outbox on PR events, none when the preference is off, none to a suspended user; component test |
+| P9-08 | Backup command: freeze, `pg_dump`, bundles, encryption, manifest, retention; PostgreSQL client in the API image | Unit: encryption (chunk swap, truncation, wrong key), manifest signature; e2e: push and web writes `503` during the freeze, the freeze is lifted on failure too |
+| P9-09 | Restore and reconciliation commands, reconciliation job and API | e2e: restore test (backup → new DB and storage → `fsck` → same data), every finding type of reconciliation, rejection of a restore into a non-empty target |
+| P9-10 | Large common password list (offline) | Unit: passwords in the list are rejected, upper/lower case |
+| P9-11 | Security tests: OWASP ZAP scan (against the stack), dependency audit in CI, header/CSRF/XSS regression | ZAP report: no critical or high findings; `pnpm audit --audit-level high` clean |
+| P9-12 | Admin interface: backup/reconciliation runs, email status; Settings → Notifications | Component tests |
+| P9-13 | Browser smoke test, Docker stack, test report, README and runbook | Smoke test: forgot password → Mailpit → new password; audit filter and export; admin overview |
 
-## 5. Tamamlanma kriterleri
+## 5. Completion criteria
 
-| # | Kriter | Beklenen |
+| # | Criterion | Expected |
 |---|---|---|
-| I1 | Yönetim paneli | ADMIN ve AUDITOR sistem durumunu, projeleri, kullanıcıları, repoları, audit'i görüyor; AUDITOR değişiklik yapamıyor; diğer roller `403` |
-| I2 | Audit arayüzü | Filtreler, ayrıntı, dışa aktarma çalışıyor; dışa aktarma audit'e yazılıyor; CSV formül enjeksiyonu yok |
-| I3 | Mühürleme | Zincir veritabanında hesaplanıyor; `tayyar_app` mühür kolonlarını yazamıyor; kurcalanan, silinen kayıt ve yeniden hesaplanan zincir yakalanıyor |
-| I4 | E-posta | SMTP ayarla açılıyor; outbox, yeniden deneme, gövde silme; düz metin; SMTP parolası loglarda ve yanıtlarda yok |
-| I5 | Self-servis sıfırlama | Hesabın varlığı belli olmuyor; 30 dk, tek kullanım, limitler, oturum iptali; e-posta kapalıyken uç yok |
-| I6 | Bildirim e-postaları | Tercihe uyuyor; askıdaki kullanıcıya gitmiyor; içerikte yorum metni yok |
-| I7 | Yedek | Şifreli, imzalı, tutarlı; dondurma sırasında yazmalar `503`, hata durumunda dondurma kalkıyor |
-| I8 | Geri yükleme testi | Yedekten yeni ortama geri yükleme sonrası `fsck` temiz, veri ve ref'ler aynı, uzlaştırma temiz (çıkış kriteri) |
-| I9 | Uzlaştırma | Her bulgu türü raporlanıyor; yetim dizin `trash/`'e taşınıyor (`--apply`) |
-| I10 | Güvenlik testleri | ZAP raporunda kritik ve yüksek bulgu yok; bağımlılık denetimi temiz (çıkış kriteri) |
-| I11 | Web | Yeni ekranlarda 0 CSP ihlali; kullanıcı içeriği yalnızca metin |
-| I12 | Mevcut testler | Faz 1–8 testleri geçer; yeni rotalar route kapsama testinde; CI yeşil |
+| I1 | Admin panel | ADMIN and AUDITOR see system status, projects, users, repositories, audit; AUDITOR cannot make changes; other roles `403` |
+| I2 | Audit interface | Filters, details, export work; export is written to the audit log; no CSV formula injection |
+| I3 | Sealing | The chain is computed in the database; `tayyar_app` cannot write the seal columns; a tampered record, a deleted record and a recomputed chain are caught |
+| I4 | Email | SMTP is enabled via settings; outbox, retry, body deletion; plain text; the SMTP password is not in logs or responses |
+| I5 | Self-service reset | The existence of the account is not revealed; 30 min, single use, limits, session revocation; no endpoint when email is off |
+| I6 | Notification emails | Follow the preference; not sent to a suspended user; no comment text in the content |
+| I7 | Backup | Encrypted, signed, consistent; writes `503` during the freeze, the freeze is lifted on failure |
+| I8 | Restore test | After restoring from a backup to a new environment, `fsck` is clean, data and refs are the same, reconciliation is clean (exit criterion) |
+| I9 | Reconciliation | Every finding type is reported; an orphan directory is moved to `trash/` (`--apply`) |
+| I10 | Security tests | No critical or high findings in the ZAP report; dependency audit clean (exit criterion) |
+| I11 | Web | 0 CSP violations on the new screens; user content is text only |
+| I12 | Existing tests | Phase 1–8 tests pass; new routes are in the route coverage test; CI green |

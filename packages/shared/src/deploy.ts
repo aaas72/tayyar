@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { RefSchema } from './git.js';
 
 /**
- * "Sunucu bağla" (ADR-082): a server pulls a branch of one repository with a
+ * "Connect a server" (ADR-082): a server pulls a branch of one repository with a
  * read-only deploy token and reports what it deployed. The maintainer gets a
  * one-time command, runs it once on the server, and from then on every change
  * of the branch reaches the server within about a minute.
@@ -93,5 +93,5 @@ export type DeployTarget = z.infer<typeof DeployTargetSchema>;
 export const DeployTargetListSchema = z.object({ items: z.array(DeployTargetSchema) });
 export type DeployTargetList = z.infer<typeof DeployTargetListSchema>;
 
-/** A server that has not asked for this long is shown as "bağlantı yok". */
+/** A server that has not asked for this long is shown as not connected. */
 export const DEPLOY_OFFLINE_MINUTES = 10;

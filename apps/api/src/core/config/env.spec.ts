@@ -27,6 +27,12 @@ describe('loadConfig', () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
+  it('the installation language is English unless TAYYAR_DEFAULT_LOCALE says otherwise (ADR-085)', () => {
+    expect(loadConfig(BASE).TAYYAR_DEFAULT_LOCALE).toBe('en');
+    expect(loadConfig({ ...BASE, TAYYAR_DEFAULT_LOCALE: 'tr' }).TAYYAR_DEFAULT_LOCALE).toBe('tr');
+    expect(() => loadConfig({ ...BASE, TAYYAR_DEFAULT_LOCALE: 'de' })).toThrow();
+  });
+
   it('applies defaults when only the required secrets are set', () => {
     const config = loadConfig(BASE);
     expect(config).toEqual({
@@ -57,7 +63,7 @@ describe('loadConfig', () => {
       DEPENDENCY_SCAN_ENABLED: true,
       ADVISORY_SYNC_ENABLED: false,
       ADVISORY_SOURCE_URL: 'https://osv-vulnerabilities.storage.googleapis.com',
-      TAYYAR_DEFAULT_LOCALE: 'tr',
+      TAYYAR_DEFAULT_LOCALE: 'en',
       REPO_MAINTENANCE_HOUR_UTC: 0,
       SCHEDULER_ENABLED: true,
       GIT_STORAGE_ROOT: STORAGE,

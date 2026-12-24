@@ -1,3 +1,4 @@
+import type { Locale } from '@tayyar/shared';
 import type { Db } from '../../core/prisma/prisma.service.js';
 import type { CiState } from '../../generated/prisma/client.js';
 
@@ -19,9 +20,10 @@ export async function settleRun(tx: Db, runId: string, now: Date): Promise<CiSta
 }
 
 /** "1 dk 4 sn", "58 sn". */
-export function duration(from: Date | null, to: Date): string {
+export function duration(from: Date | null, to: Date, locale: Locale = 'tr'): string {
   if (!from) return '';
   const s = Math.max(0, Math.round((to.getTime() - from.getTime()) / 1000));
   const m = Math.floor(s / 60);
-  return m > 0 ? `${m} dk ${s % 60} sn` : `${s} sn`;
+  const [min, sec] = locale === 'en' ? ['m', 's'] : [' dk', ' sn'];
+  return m > 0 ? `${m}${min} ${s % 60}${sec}` : `${s}${sec}`;
 }

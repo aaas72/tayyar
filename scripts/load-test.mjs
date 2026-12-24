@@ -114,7 +114,7 @@ async function setup(n) {
   const users = [];
   for (let i = 1; i <= n; i++) {
     const username = `lt${String(i).padStart(2, '0')}`;
-    const c = await admin.req('POST', '/api/v1/admin/users', { username, email: `${username}@prova.local`, displayName: `Yük ${i}`, delivery: 'link' });
+    const c = await admin.req('POST', '/api/v1/admin/users', { username, email: `${username}@prova.local`, displayName: `Load ${i}`, delivery: 'link' });
     if (c.status !== 201) throw new Error(`create ${username}: ${c.status} ${JSON.stringify(c.json)}`);
     const token = new URL(c.json.link.url).hash.replace(/^#token=/, '');
     const anon = new Client(ipFor(i, 'multi'));
@@ -130,7 +130,7 @@ async function setup(n) {
   // lt01 owns the shared repository; everyone else is a developer on it
   const owner = new Client(ipFor(1, 'multi'));
   await owner.login('lt01', password);
-  const cr = await owner.req('POST', '/api/v1/repos/lt01', { slug: 'ortak', description: 'Yük testi ortak site' });
+  const cr = await owner.req('POST', '/api/v1/repos/lt01', { slug: 'ortak', description: 'Load test shared site' });
   if (cr.status !== 201) throw new Error(`repo: ${cr.status} ${JSON.stringify(cr.json)}`);
   for (const u of users.slice(1)) {
     const c = await owner.req('POST', `/api/v1/repos/${SHARED}/collaborators`, { username: u.username, role: 'DEVELOPER' });
@@ -147,11 +147,11 @@ async function setup(n) {
   for (let i = 0; i < 30; i++) writeFileSync(`${dir}/js/kod-${i}.js`, `export function f${i}(x) { return x * ${i}; }\n`.repeat(150));
   for (let i = 0; i < 15; i++) writeFileSync(`${dir}/img/resim-${i}.bin`, randomBytes(60_000));
   for (let i = 1; i <= n; i++) writeFileSync(`${dir}/kisiler/lt${String(i).padStart(2, '0')}.md`, `# lt${i}\n\n0\n`);
-  writeFileSync(`${dir}/README.md`, '# Ortak site\n\nYük testi için.\n');
+  writeFileSync(`${dir}/README.md`, '# Shared site\n\nFor the load test.\n');
   writeFileSync(`${dir}/.tayyar/ci.yml`, 'jobs:\n  test:\n    image: node:20\n    steps:\n      - node -e "let s=0;for(let i=0;i<2e8;i++)s+=i;console.log(s)"\n');
   const proxy = await startProxy(ipFor(1, 'multi'));
   const g = { cwd: dir, user: 'lt01', pat: users[0].pat, proxy: proxy.port };
-  for (const args of [['init', '-q', '-b', 'main'], ['add', '-A'], ['commit', '-qm', 'ilk sürüm'], ['push', '-q', `${ORIGIN}/${SHARED}.git`, 'main']]) {
+  for (const args of [['init', '-q', '-b', 'main'], ['add', '-A'], ['commit', '-qm', 'first version'], ['push', '-q', `${ORIGIN}/${SHARED}.git`, 'main']]) {
     const res = await git(args, g);
     if (!res.ok) throw new Error(`git ${args[0]}: ${res.err}`);
   }
@@ -231,13 +231,13 @@ async function vuLoop(vu, user, password, ctx) {
       edits++;
       writeFileSync(`${repoDir}/${myFile}`, `# ${user.username}\n\n${edits} ${Date.now()}\n`);
       await git(['checkout', '-q', '-B', branch], { ...g, cwd: repoDir });
-      await git(['commit', '-qam', `düzenleme ${edits}`], { ...g, cwd: repoDir });
+      await git(['commit', '-qam', `edit ${edits}`], { ...g, cwd: repoDir });
       await timed('git.push', ['push', '-q', '-f', 'origin', branch], repoDir);
     }],
     [10, async () => { // pull request: open, look at it, comment, merge (squash), sync
       const ls = await git(['ls-remote', 'origin', branch], { ...g, cwd: repoDir });
       if (!ls.ok) return;
-      const pr = await call('pr.create', 'POST', `${api}/pulls`, { title: `${user.username} güncelleme ${edits}`, source: branch, target: 'main' });
+      const pr = await call('pr.create', 'POST', `${api}/pulls`, { title: `${user.username} update ${edits}`, source: branch, target: 'main' });
       if (pr.status !== 201) { const k = `pr.create ${pr.status} ${pr.json?.code ?? pr.json?.message ?? ''}`; ctx.notes[k] = (ctx.notes[k] ?? 0) + 1; return; }
       const num = pr.json.number;
       await page(`/${SHARED}/pull/${num}`, [['api.pull', `${api}/pulls/${num}`], ['api.pull-timeline', `${api}/pulls/${num}/timeline`], ['api.pull-files', `${api}/pulls/${num}/files`]]);

@@ -6,7 +6,7 @@ import { z } from 'zod';
  */
 
 export const BLAME_LIMITS = {
-  /** Larger files: 422 blame_too_large ("dosya blame için çok büyük"). */
+  /** Larger files: 422 blame_too_large ("file too large for blame"). */
   maxBytes: 1024 * 1024,
   maxLines: 5_000,
   /** `git blame` is stopped after this: 503 blame_timeout. */

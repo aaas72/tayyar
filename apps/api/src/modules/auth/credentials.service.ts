@@ -5,7 +5,7 @@ import { SessionService, type RevokeReason } from './session.service.js';
 
 /**
  * Ends every credential of a user in the caller's transaction
- * (SECURITY §5.3 "Askıya alma"): sessions and personal access tokens;
+ * (SECURITY §5.3, suspension): sessions and personal access tokens;
  * SSH keys go with deleteSshKeys where the account itself is in doubt
  * (suspension, password reset).
  */

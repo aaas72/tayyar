@@ -37,10 +37,10 @@ function fail(message) {
   console.error(`code-search-bench: ${message}`);
   process.exit(1);
 }
-if (!['seed', 'wait', 'measure', 'all', 'generate'].includes(command ?? '')) fail('kullanım: seed | wait | measure | all');
+if (!['seed', 'wait', 'measure', 'all', 'generate'].includes(command ?? '')) fail('usage: seed | wait | measure | all');
 if (command !== 'generate') {
-  if (!LOGIN || !PASSWORD) fail('BENCH_LOGIN ve BENCH_PASSWORD gerekli.');
-  if (!/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(BASE)) fail(`Yalnızca yerel kurulum: ${BASE}`);
+  if (!LOGIN || !PASSWORD) fail('BENCH_LOGIN and BENCH_PASSWORD are required.');
+  if (!/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(BASE)) fail(`Local installations only: ${BASE}`);
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -115,12 +115,12 @@ function repoFiles(n) {
     const ext = g.ext();
     const dir = `${g.word()}/${g.word()}`;
     const path = `${ext === 'md' ? 'docs' : 'src'}/${dir}/${g.word()}_${i}.${ext}`;
-    const content = g.file(ext, 4096 + Math.floor(g.r() * 8192), needles.has(i) ? `ignebenzersiz${n}x${i}` : null);
+    const content = g.file(ext, 4096 + Math.floor(g.r() * 8192), needles.has(i) ? `needleunique${n}x${i}` : null);
     files[path] = content;
     total += content.length;
     i++;
   }
-  files['README.md'] = `# Ölçüm deposu ${n}\n\nKod araması ölçümü için üretilmiş sentetik içerik (scripts/code-search-bench.mjs). Gerçek bir projeye ait değildir.\n`;
+  files['README.md'] = `# Benchmark repository ${n}\n\nSynthetic content generated to measure code search (scripts/code-search-bench.mjs). It does not belong to a real project.\n`;
   return files;
 }
 
@@ -139,9 +139,9 @@ async function fetchPatiently(url, init) {
 async function session() {
   const headers = { Origin: BASE, 'Content-Type': 'application/json' };
   const { res } = await fetchPatiently(`${BASE}/api/v1/auth/login`, { method: 'POST', headers, body: JSON.stringify({ login: LOGIN, password: PASSWORD }) });
-  if (!res.ok) fail(`giriş yapılamadı (${res.status}).`);
+  if (!res.ok) fail(`sign-in failed (${res.status}).`);
   const body = await res.json();
-  if (body.status !== 'ACTIVE') fail(`oturum ${body.status}; MFA'sı açık olmayan bir yönetici gerekli.`);
+  if (body.status !== 'ACTIVE') fail(`session ${body.status}; an administrator without two-step verification is needed.`);
   const cookie = res.headers.get('set-cookie').split(';')[0];
   const info = await (await fetch(`${BASE}/api/v1/auth/session`, { headers: { Cookie: cookie } })).json();
   const auth = { ...headers, Cookie: cookie, 'X-CSRF-Token': info.csrfToken };
@@ -183,7 +183,7 @@ function git(dir, args, env = {}) {
 }
 
 async function seed(s) {
-  const token = ok(await s.call('POST', '/auth/tokens', { name: 'kod-arama-olcum', scopes: ['repository:read', 'repository:write'], expiresInDays: 1 }), 'erişim anahtarı').token;
+  const token = ok(await s.call('POST', '/auth/tokens', { name: 'code-search-bench', scopes: ['repository:read', 'repository:write'], expiresInDays: 1 }), 'access token').token;
   // the token reaches git as an HTTP header set through the environment (GIT_CONFIG_*)
   const basic = Buffer.from(`${s.username}:${token}`).toString('base64');
   const gitEnv = {
@@ -199,7 +199,7 @@ async function seed(s) {
       const slug = `${PREFIX}${String(n).padStart(3, '0')}`;
       const existing = await s.call('GET', `/repos/${s.username}/${slug}`);
       if (existing.status === 200 && !existing.body.isEmpty) continue;
-      if (existing.status === 404) ok(await s.call('POST', `/repos/${s.username}`, { slug, description: 'Kod araması ölçümü (sentetik)' }), `repo ${slug}`);
+      if (existing.status === 404) ok(await s.call('POST', `/repos/${s.username}`, { slug, description: 'Code search benchmark (synthetic)' }), `repo ${slug}`);
       const dir = join(work, slug);
       mkdirSync(dir);
       git(dir, ['init', '-q', '-b', 'main']);
@@ -209,10 +209,10 @@ async function seed(s) {
         bytes += content.length;
       }
       git(dir, ['add', '-A']);
-      git(dir, ['commit', '-q', '-m', 'Sentetik ölçüm kodu']);
+      git(dir, ['commit', '-q', '-m', 'Synthetic benchmark code']);
       git(dir, ['push', '-q', `${BASE}/${s.username}/${slug}.git`, '+main:main'], gitEnv);
       rmSync(dir, { recursive: true, force: true });
-      console.log(`${slug} gönderildi (${(bytes / 1024 / 1024).toFixed(0)} MB toplam)`);
+      console.log(`${slug} pushed (${(bytes / 1024 / 1024).toFixed(0)} MB in total)`);
     }
   } finally {
     rmSync(work, { recursive: true, force: true });
@@ -226,9 +226,9 @@ async function waitIndexed(s) {
   for (;;) {
     const st = ok(await s.call('GET', '/admin/code-search'), 'dizin durumu');
     const r = st.repositories;
-    console.log(`dizin: ${r.ready}/${r.total} hazır, ${r.queued} kuyrukta, ${r.running} çalışıyor, ${r.failed} hatalı · ${st.files} dosya · ${(st.diskBytes / 1024 / 1024).toFixed(0)} MB diskte`);
+    console.log(`index: ${r.ready}/${r.total} ready, ${r.queued} queued, ${r.running} running, ${r.failed} failed · ${st.files} files · ${(st.diskBytes / 1024 / 1024).toFixed(0)} MB on disk`);
     if (r.queued + r.running === 0) {
-      console.log(`dizin hazır (${((Date.now() - started) / 1000).toFixed(0)} sn beklendi)`);
+      console.log(`index ready (waited ${((Date.now() - started) / 1000).toFixed(0)} s)`);
       return st;
     }
     await sleep(10_000);
@@ -246,21 +246,21 @@ async function measure(s) {
   const ns = s.username;
   const nth = (n) => `${PREFIX}${String(Math.min(n, REPOS - 1)).padStart(3, '0')}`;
   const QUERIES = [
-    ['sık kelime', common, null],
-    ['orta sıklıkta', mid, null],
+    ['common word', common, null],
+    ['medium frequency', mid, null],
     ['seyrek kelime', rare, null],
-    ['nadir (repo başına 3 dosya)', 'ignebenzersiz', null],
-    ['çok nadir (birkaç repo)', `ignebenzersiz${Math.min(4, REPOS - 1)}x`, null],
-    ['tek dosyada (iğne)', `ignebenzersiz${Math.min(42, REPOS - 1)}x97`, null],
+    ['rare (3 files per repo)', 'needleunique', null],
+    ['very rare (a few repos)', `needleunique${Math.min(4, REPOS - 1)}x`, null],
+    ['in one file (needle)', `needleunique${Math.min(42, REPOS - 1)}x97`, null],
     ['iki kelime', `${common} ${mid}`, null],
     ['tam ifade', `"return false"`, null],
-    ['sık + ext:py', `${common} ext:py`, null],
+    ['common + ext:py', `${common} ext:py`, null],
     ['orta + lang:go', `${mid} lang:go`, null],
-    ['sık + path:docs/', `${common} path:docs/`, null],
+    ['common + path:docs/', `${common} path:docs/`, null],
     ['case:yes', `${cap(mid)} case:yes`, null],
     ['repo: niteleyici', `${common} repo:${ns}/${nth(7)}`, null],
-    ['repo içinde kısa terim', 'ka', `${ns}/${nth(11)}`],
-    ['sonuçsuz', 'hiçbiryerdeyokkelime', null],
+    ['short term in one repo', 'ka', `${ns}/${nth(11)}`],
+    ['no results', 'wordfoundnowhere', null],
     ['2. sayfa', common, null, 2],
   ];
   const results = [];
@@ -278,11 +278,11 @@ async function measure(s) {
     const sorted = [...times].sort((a, b) => a - b);
     const row = { name, q, repo, total: last.total, capped: last.capped, p50: percentile(sorted, 50), p95: percentile(sorted, 95), max: sorted.at(-1), times };
     results.push(row);
-    console.log(`${name.padEnd(24)} ${String(last.total + (last.capped ? '+' : '')).padStart(6)} sonuç · p50 ${row.p50.toFixed(0).padStart(5)} ms · p95 ${row.p95.toFixed(0).padStart(5)} ms · en çok ${row.max.toFixed(0).padStart(5)} ms`);
+    console.log(`${name.padEnd(24)} ${String(last.total + (last.capped ? '+' : '')).padStart(6)} results · p50 ${row.p50.toFixed(0).padStart(5)} ms · p95 ${row.p95.toFixed(0).padStart(5)} ms · max ${row.max.toFixed(0).padStart(5)} ms`);
   }
   const all = results.flatMap((r) => r.times).sort((a, b) => a - b);
   const overall = { requests: all.length, p50: percentile(all, 50), p95: percentile(all, 95), max: all.at(-1) };
-  console.log(`\ntoplam ${overall.requests} istek · p50 ${overall.p50.toFixed(0)} ms · p95 ${overall.p95.toFixed(0)} ms · en çok ${overall.max.toFixed(0)} ms (hedef p95 < 2000 ms)`);
+  console.log(`\ntotal ${overall.requests} requests · p50 ${overall.p50.toFixed(0)} ms · p95 ${overall.p95.toFixed(0)} ms · max ${overall.max.toFixed(0)} ms (target p95 < 2000 ms)`);
   return { overall, results };
 }
 
@@ -292,7 +292,7 @@ if (command === 'generate') {
   // dry run: size and needles of one repository, without a server
   const files = repoFiles(Number(process.argv[3] ?? 0));
   const size = Object.values(files).reduce((a, c) => a + c.length, 0);
-  console.log(JSON.stringify({ files: Object.keys(files).length, bytes: size, needles: Object.entries(files).filter(([, c]) => c.includes('ignebenzersiz')).map(([p]) => p) }));
+  console.log(JSON.stringify({ files: Object.keys(files).length, bytes: size, needles: Object.entries(files).filter(([, c]) => c.includes('needleunique')).map(([p]) => p) }));
   process.exit(0);
 }
 

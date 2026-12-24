@@ -1,5 +1,5 @@
 /**
- * Dependency security alerts (ADR-074): what the "Güvenlik" tab, the
+ * Dependency security alerts (ADR-074): what the "Security" tab, the
  * administration card and the summary read and send.
  */
 import { z } from 'zod';

@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CI_CONFIG_PROBLEMS, CI_SUGGESTED_CONFIG, CiConfigSchema, ciConfigProblemText, ciSuggestedConfig, isCiConfigProblem } from './ci.js';
+import { DELETED_USER_DISPLAY_NAMES } from './admin.js';
+import { deviceTokenName, deviceTokenNames } from './device-link.js';
 import { defaultCommitMessage } from './edit.js';
 import { SUGGESTED_LABELS, suggestedLabels } from './issue.js';
 import { LOCALES } from './locale.js';
@@ -67,5 +69,18 @@ describe('CI configuration codes', () => {
   it('any other message passes through unchanged', () => {
     expect(ciConfigProblemText('Geçersiz girdi')).toBe('Geçersiz girdi');
     expect(ciConfigProblemText('constructor', 'en')).toBe('constructor');
+  });
+});
+
+describe('names written once, in one language (ADR-085)', () => {
+  it('a deleted account keeps a neutral name in the deleting administrator\'s language', () => {
+    expect(DELETED_USER_DISPLAY_NAMES).toEqual({ tr: 'Silinmiş kullanıcı', en: 'Deleted user' });
+  });
+
+  it('a computer\'s token is named in the person\'s language; every variant is known for the replacement', () => {
+    expect(deviceTokenName('mac')).toBe('Bilgisayar: mac');
+    expect(deviceTokenName('mac', 'en')).toBe('Computer: mac');
+    expect(deviceTokenName('', 'en')).toBe('Computer: unnamed');
+    expect(deviceTokenNames('mac')).toEqual(['Bilgisayar: mac', 'Computer: mac']);
   });
 });

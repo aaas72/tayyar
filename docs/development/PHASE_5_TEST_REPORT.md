@@ -1,128 +1,128 @@
-# Faz 5 Test Raporu: Git Engine
+# Phase 5 Test Report: Git Engine
 
-> **Tarih:** 2026-12-06 · **Kapsam:** P5-01 – P5-12 ([plan](PHASE_5_IMPLEMENTATION_PLAN.md), [ADR-040](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-040)) · **Durum:** Ürün sahibi onayı bekliyor. Faz 6'ya geçilmedi.
+> **Date:** 2026-12-06 · **Scope:** P5-01 – P5-12 ([plan](PHASE_5_IMPLEMENTATION_PLAN.md), [ADR-040](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-040)) · **Status:** Awaiting product owner approval. Phase 6 not started.
 
-## 1. Özet
+## 1. Summary
 
-Faz 5 kapsamının tamamı uygulandı ve test edildi. Git yeniden yazılmadı: protokolü sistemdeki `git upload-pack` / `git receive-pack` konuşuyor. Platform kimlik, yetki, hook, audit ve web katmanını sağlıyor.
+The entire Phase 5 scope was implemented and tested. Git was not rewritten: the system's `git upload-pack` / `git receive-pack` speak the protocol. The platform provides the identity, authorization, hook, audit and web layers.
 
-- **HTTPS (Smart HTTP):** `/git/<ns>/<repo>.git/...` üzerinden clone, fetch ve push (protokol v0 ve v2). Kimlik doğrulama Basic `kullanıcı:PAT` ile, PAT'te `repository:read` / `repository:write` scope'u gerekiyor. Nginx yalnızca üç Smart HTTP yolunu API'ye eşliyor.
-- **SSH:** `git-ssh` container'ında root olmadan çalışan OpenSSH (`2222`). Key'ler `AuthorizedKeysCommand` ile iç API'den okunuyor; `tayyar-serve` forced command'ı yalnızca `git-upload-pack` ve `git-receive-pack`'e izin veriyor. Shell, port yönlendirme ve `git-upload-archive` yok.
-- **Hook'lar:** pre-receive ve post-receive (Node, platform dizininden, repo config'i ne derse desin). Kurallar: tag için `MAINTAINER`, varsayılan branch silinemez, yalnızca `refs/heads` ve `refs/tags`, arşivli repo, yazma dondurma, disk eşiği. İç API'ye ulaşılamazsa push reddediliyor. Her push audit'e yazılıyor.
-- **İç API:** Ayrı Nest uygulaması ve listener (`:3101`). Public listener'da `/internal` yok. Container'da yalnızca `gitint` ağında.
-- **REST API:** SSH key'leri, branch'ler (CAS ile oluştur/sil), varsayılan branch değişimi, commit geçmişi (sayfalı, yol filtreli), commit detayı ve diff, karşılaştırma. Repo yanıtında clone adresleri.
-- **Web:** Clone kutusu (HTTPS/SSH), boş repo talimatı, Commit'ler, commit detayı ve diff, Branch'ler, Karşılaştır sekmeleri, SSH key ayarları, PAT formunda Git scope'ları, ayarlarda varsayılan branch.
-- **Docker:** `git-ssh` servisi, `gitint` ağı, kalıcı host key volume'ü, Nginx Git eşlemesi.
+- **HTTPS (Smart HTTP):** clone, fetch and push via `/git/<ns>/<repo>.git/...` (protocol v0 and v2). Authentication with Basic `username:PAT`; the PAT needs the `repository:read` / `repository:write` scope. Nginx maps only the three Smart HTTP paths to the API.
+- **SSH:** OpenSSH running without root in the `git-ssh` container (`2222`). Keys are read from the internal API via `AuthorizedKeysCommand`; the `tayyar-serve` forced command allows only `git-upload-pack` and `git-receive-pack`. No shell, port forwarding or `git-upload-archive`.
+- **Hooks:** pre-receive and post-receive (Node, from the platform directory, whatever the repository config says). Rules: `MAINTAINER` for tags, the default branch cannot be deleted, only `refs/heads` and `refs/tags`, archived repository, write freeze, disk threshold. If the internal API is unreachable, the push is rejected. Every push is written to the audit log.
+- **Internal API:** A separate Nest application and listener (`:3101`). `/internal` does not exist on the public listener. In the container it is only on the `gitint` network.
+- **REST API:** SSH keys, branches (create/delete with CAS), changing the default branch, commit history (paginated, with a path filter), commit detail and diff, comparison. Clone URLs in the repository response.
+- **Web:** Clone box (HTTPS/SSH), empty repository instructions, Commits, commit detail and diff, Branches, Compare tabs, SSH key settings, Git scopes in the PAT form, default branch in settings.
+- **Docker:** `git-ssh` service, `gitint` network, persistent host key volume, Nginx Git mapping.
 
-Tek migration: `ssh_keys` (`pnpm db:drift`: "No difference detected"). Yeni npm bağımlılığı yok. SSH key ayrıştırma ve HMAC `node:crypto` ile yapılıyor. `git-ssh` imajına Alpine paketleri `openssh-server` ve `openssh-keygen` eklendi.
+A single migration: `ssh_keys` (`pnpm db:drift`: "No difference detected"). No new npm dependency. SSH key parsing and HMAC are done with `node:crypto`. The Alpine packages `openssh-server` and `openssh-keygen` were added to the `git-ssh` image.
 
-| Paket | Test | Sonuç |
+| Package | Tests | Result |
 |---|---|---|
-| `scripts` (yasak API denetleyicisi; Faz 5: +1) | 6 | ✅ 6/6 |
-| `apps/git-ssh` (forced command ayrıştırıcısı, argv, ortam; yeni) | 24 | ✅ 24/24 |
+| `scripts` (forbidden API checker; Phase 5: +1) | 6 | ✅ 6/6 |
+| `apps/git-ssh` (forced command parser, argv, environment; new) | 24 | ✅ 24/24 |
 | `packages/shared` | 82 | ✅ 82/82 |
-| `apps/api` unit (Faz 5: +52) | 306 | ✅ 306/306 |
-| `apps/api` e2e (gerçek PostgreSQL 18, gerçek `git` 2.54 istemci ve sunucu; Faz 5: +82) | 308 | ✅ 308/308 |
-| `apps/web` (Faz 5: +16) | 108 | ✅ 108/108 |
-| Tarayıcı duman testi (`apps/web/scripts/ui-smoke.mjs`, Chrome) | 21 adım | ✅ (bkz. §4) |
-| Docker yığını (`docker compose --profile full`, gerçek `sshd`) | 19 + 6 adım | ✅ (bkz. §5) |
-| CI: `git-ssh` imajıyla gerçek `sshd` duman testi | 5 adım | ✅ (bkz. §7) |
+| `apps/api` unit (Phase 5: +52) | 306 | ✅ 306/306 |
+| `apps/api` e2e (real PostgreSQL 18, real `git` 2.54 client and server; Phase 5: +82) | 308 | ✅ 308/308 |
+| `apps/web` (Phase 5: +16) | 108 | ✅ 108/108 |
+| Browser smoke test (`apps/web/scripts/ui-smoke.mjs`, Chrome) | 21 steps | ✅ (see §4) |
+| Docker stack (`docker compose --profile full`, real `sshd`) | 19 + 6 steps | ✅ (see §5) |
+| CI: real `sshd` smoke test with the `git-ssh` image | 5 steps | ✅ (see §7) |
 
-`pnpm lint` (yasak API kontrolü dahil), `pnpm typecheck`, `pnpm db:drift` ve `pnpm build` temiz.
+`pnpm lint` (including the forbidden API check), `pnpm typecheck`, `pnpm db:drift` and `pnpm build` are clean.
 
 ```bash
 pnpm db:up && pnpm db:migrate
 pnpm lint && pnpm test && pnpm test:e2e && pnpm build
 ```
 
-## 2. Tamamlanma kriterleri (E1–E14) ve testler
+## 2. Completion criteria (E1–E14) and tests
 
-e2e dosyaları `apps/api/test/` altında: `git-http` (22), `git-hooks` (14), `git-ssh` (12), `ssh-keys` (12), `branches` (10), `history` (12).
+e2e files are under `apps/api/test/`: `git-http` (22), `git-hooks` (14), `git-ssh` (12), `ssh-keys` (12), `branches` (10), `history` (12).
 
-| # | Kriter | Testler | Sonuç |
+| # | Criterion | Tests | Result |
 |---|---|---|---|
-| E1 | HTTPS clone, fetch, push | `git-http`: boş repoya ilk push, v0 ve v2 clone, v2 yetenek ilanı, fetch + branch push + silme, gzip gövde. `git-hooks`: ilk push varsayılan branch'i ve `is_empty`'yi ayarlar. Duman testi: push edilen içerik web'de görünür | ✅ |
-| E2 | SSH | `git-ssh`: gerçek `git` + sahte `ssh` betiği ile `tayyar-keys` ve `tayyar-serve` üzerinden clone, fetch, push (v0, v2), scp biçimli adres, API'nin `cloneUrls.ssh`'inden clone. Gerçek `sshd`: CI duman testi ve Docker yığını (§5, §7) | ✅ |
-| E3 | HTTPS yetki | `git-http`: kimliksiz `401` + `WWW-Authenticate` (var olan ve olmayan repo aynı), yanlış PAT / sahibi olmayan kullanıcı adı / hesap parolası `401`, cookie ve Bearer yok sayılır, `api:*` PAT reddi, `repository:read` ile push `403`, yabancıya gizli ve olmayan repo aynı `404`, `REPORTER` push `403` + `git.push.rejected` audit'i, arşivli repo, kapsam dışı `ADMIN` erişimi audit'li | ✅ |
-| E4 | Askıya alma | `git-http`: askıya alınan kullanıcının PAT'i anında `401`. `git-ssh` ve `ssh-keys`: askıdaki kullanıcının key'i döndürülmez, SSH girişi reddedilir | ✅ |
-| E5 | Hook kuralları | `git-hooks`: `DEVELOPER` tag push edemez, `MAINTAINER` eder; repo config başka hook dizinine işaret etse de platform hook'ları çalışır; varsayılan branch silinemez; yalnızca branch ve tag; yazma dondurma ve disk eşiği mesajla reddeder; iç API'ye ulaşılamazsa push reddedilir (fail closed); eksik, sahte, süresi dolmuş hook token'ı; push sırasında token iptali veya arşivleme; geçersiz gövde; repo dışı karantina yolu. `git-ssh`: SSH push'larında da aynı hook'lar | ✅ |
-| E6 | Push audit'i | `git-hooks`: `git.push` (ref, eski/yeni SHA, kimlik bilgisi türü), force push bayrağı, `pushed_at`, `is_empty` | ✅ |
-| E7 | Enjeksiyon | `git-ssh`: `git-upload-archive`, `;`, `$()`, `--upload-pack=`, `-` ile başlayan yol, `..`, mutlak yol, tırnak kaçırma, fazla argüman reddedilir; işaret dosyası oluşmaz. `apps/git-ssh` unit (24). `git-http`: dumb HTTP ve bilinmeyen servis `404`/`403`, Git `Content-Type`'ı olmayan `POST` `415`, `/api` altında yok, düşmanca adlar yan etkisiz `404` | ✅ |
-| E8 | İç API | `git-hooks`: public listener'da `/internal` `404`. `ssh-keys`: iç uçlar token'sız / yanlış token ile `401`, token tanımsızsa her istek `401`. Docker yığını: `:3101` nginx ve web'den erişilemez, git-ssh'ten erişilir (§5) | ✅ |
-| E9 | SSH key'leri | `ssh-keys`: ekle/listele/sil, desteklenmeyen tür, RSA < 2048, bozuk key ve yapıştırılmış özel anahtar `400`, aynı key ikinci hesaba `409`, parmak izi `ssh-keygen -lf` ile aynı, audit. Web: `ssh-keys.test.tsx` | ✅ |
-| E10 | Branch'ler | `branches`: CAS ile oluştur/sil (`409 ref_changed`), D/F çakışması, geçersiz ad ve başlangıç noktası, varsayılan branch silinemez, varsayılan branch değişimi (`HEAD` + DB + audit), `REPORTER` `403`, `DEVELOPER` varsayılanı değiştiremez, PAT scope'ları, yazma dondurma `503`, arşivli repo `403` | ✅ |
-| E11 | Geçmiş ve diff | `history`: sayfalı geçmiş (cursor, yol filtresi), commit detayı (ekleme, silme, rename, ikili), kök commit, kısa id, karşılaştırma (ileride/geride, merge-base yok), limit aşımında özet; `.gitattributes` diff sürücüsü ve textconv çalışmaz (işaret dosyası). `git-diff.spec` (gerçek `git` dahil) | ✅ |
-| E12 | Web | `history.test.tsx` (16), `ssh-keys.test.tsx`, `repo.test.tsx`, `security-settings.test.tsx` (PAT formunda Git scope'ları). Diff ve commit mesajındaki HTML yazı olarak görünür. Duman testinde 0 CSP ihlali | ✅ |
-| E13 | Kalıcılık ve limitler | Docker yığını: `git-ssh` yeniden oluşturulunca host key parmak izi aynı. `git-http`: `GIT_PUSH_MAX_BYTES` üstündeki push reddedilir, ref değişmez. `byte-limit.spec`: HTTP gövde sınırı ve gzip bombası. `git-runner.spec`: hareketsiz transport ve kopan istemci süreci sonlandırır | ✅ |
-| E14 | Mevcut testler | Faz 1–4 testlerinin tamamı geçiyor. `BranchesController`, `HistoryController` ve `GitHttpController` route kapsama testinde. CI yeşil (§7) | ✅ |
+| E1 | HTTPS clone, fetch, push | `git-http`: first push to an empty repository, v0 and v2 clone, v2 capability advertisement, fetch + branch push + deletion, gzip body. `git-hooks`: the first push sets the default branch and `is_empty`. Smoke test: pushed content is visible in the web | ✅ |
+| E2 | SSH | `git-ssh`: clone, fetch, push (v0, v2) through `tayyar-keys` and `tayyar-serve` with real `git` + a fake `ssh` script, scp-style URL, clone from the API's `cloneUrls.ssh`. Real `sshd`: CI smoke test and Docker stack (§5, §7) | ✅ |
+| E3 | HTTPS authorization | `git-http`: without credentials `401` + `WWW-Authenticate` (the same for existing and non-existent repositories), wrong PAT / username that does not own it / account password `401`, cookie and Bearer are ignored, `api:*` PAT rejected, push with `repository:read` `403`, a hidden and a non-existent repository give the same `404` to a stranger, `REPORTER` push `403` + `git.push.rejected` audit entry, archived repository, out-of-scope `ADMIN` access audited | ✅ |
+| E4 | Suspension | `git-http`: a suspended user's PAT `401` immediately. `git-ssh` and `ssh-keys`: a suspended user's key is not returned, SSH login is rejected | ✅ |
+| E5 | Hook rules | `git-hooks`: `DEVELOPER` cannot push tags, `MAINTAINER` can; platform hooks run even if the repository config points to another hook directory; the default branch cannot be deleted; only branches and tags; write freeze and disk threshold reject with a message; if the internal API is unreachable the push is rejected (fail closed); missing, forged, expired hook token; token revocation or archiving during a push; invalid body; quarantine path outside the repository. `git-ssh`: the same hooks on SSH pushes too | ✅ |
+| E6 | Push audit | `git-hooks`: `git.push` (ref, old/new SHA, credential type), force push flag, `pushed_at`, `is_empty` | ✅ |
+| E7 | Injection | `git-ssh`: `git-upload-archive`, `;`, `$()`, `--upload-pack=`, path starting with `-`, `..`, absolute path, quote escaping, extra arguments are rejected; no marker file is created. `apps/git-ssh` unit (24). `git-http`: dumb HTTP and unknown service `404`/`403`, `POST` without a Git `Content-Type` `415`, not present under `/api`, hostile names `404` with no side effect | ✅ |
+| E8 | Internal API | `git-hooks`: `/internal` on the public listener `404`. `ssh-keys`: internal endpoints `401` without a token / with a wrong token, every request `401` if the token is not configured. Docker stack: `:3101` not reachable from nginx and web, reachable from git-ssh (§5) | ✅ |
+| E9 | SSH keys | `ssh-keys`: add/list/delete, unsupported type, RSA < 2048, malformed key and pasted private key `400`, the same key on a second account `409`, fingerprint the same as `ssh-keygen -lf`, audit. Web: `ssh-keys.test.tsx` | ✅ |
+| E10 | Branches | `branches`: create/delete with CAS (`409 ref_changed`), D/F conflict, invalid name and start point, the default branch cannot be deleted, changing the default branch (`HEAD` + DB + audit), `REPORTER` `403`, `DEVELOPER` cannot change the default, PAT scopes, write freeze `503`, archived repository `403` | ✅ |
+| E11 | History and diff | `history`: paginated history (cursor, path filter), commit detail (addition, deletion, rename, binary), root commit, short id, comparison (ahead/behind, no merge base), summary when a limit is exceeded; the `.gitattributes` diff driver and textconv do not run (marker file). `git-diff.spec` (including real `git`) | ✅ |
+| E12 | Web | `history.test.tsx` (16), `ssh-keys.test.tsx`, `repo.test.tsx`, `security-settings.test.tsx` (Git scopes in the PAT form). HTML in diffs and commit messages appears as text. 0 CSP violations in the smoke test | ✅ |
+| E13 | Persistence and limits | Docker stack: the host key fingerprint is the same when `git-ssh` is re-created. `git-http`: a push above `GIT_PUSH_MAX_BYTES` is rejected, the ref does not change. `byte-limit.spec`: HTTP body limit and gzip bomb. `git-runner.spec`: an idle transport and a disconnected client terminate the process | ✅ |
+| E14 | Existing tests | All Phase 1–4 tests pass. `BranchesController`, `HistoryController` and `GitHttpController` are in the route coverage test. CI green (§7) | ✅ |
 
-## 3. Mutasyon kontrolleri
+## 3. Mutation checks
 
-Testlerin gerçekten koruduğunu görmek için kritik kurallar tek tek bozuldu, testler çalıştırıldı, sonra kod geri alındı.
+To see that the tests really protect the code, the critical rules were broken one by one, the tests were run, and then the code was reverted.
 
-| # | Bozulan kural | Sonuç |
+| # | Broken rule | Result |
 |---|---|---|
-| M1 | pre-receive tag kuralı kapatıldı | `git-hooks`: 2 test kırıldı (`DEVELOPER` tag push'u, hooksPath testi) |
-| M2 | HTTP `receive-pack`'ten `-c core.hooksPath` kaldırıldı | `git-hooks`: repo config başka yere işaret ettiğinde tag push'u kabul edildi, 1 test kırıldı |
-| M3 | `tayyar-serve`'den `core.hooksPath` zorlaması kaldırıldı | 1 unit test + SSH hook e2e testi kırıldı. İlk denemede e2e yakalamamıştı (repo config zaten doğru yeri gösteriyordu); repo config'ini değiştiren test eklendi |
-| M4 | Forced command `git-upload-archive`'e izin verdi | unit + e2e enjeksiyon testi kırıldı |
-| M5 | Branch silmede `expectedOid` yok sayıldı (CAS yok) | "deletes with compare-and-swap" kırıldı |
-| M6 | Varsayılan branch silme yasağı kaldırıldı | 6 test kırıldı (`main` silindi, sonraki testler zincirleme) |
-| M7 | Diff'ten `--no-ext-diff` / `--no-textconv` kaldırıldı | `.gitattributes` testi kırıldı (işaret dosyası oluştu) |
-| M8 | Diff satır limiti kapatıldı | 1 e2e + 1 unit kırıldı |
-| M9 | `DiffView` satırı `dangerouslySetInnerHTML` ile basıldı | 2 web testi kırıldı (DiffView XSS, commit detayı) |
-| M10 | `receive-pack`'ten `-c receive.maxInputSize` kaldırıldı | push boyutu e2e testi kırıldı |
+| M1 | pre-receive tag rule disabled | `git-hooks`: 2 tests broke (`DEVELOPER` tag push, hooksPath test) |
+| M2 | `-c core.hooksPath` removed from HTTP `receive-pack` | `git-hooks`: the tag push was accepted when the repository config pointed elsewhere, 1 test broke |
+| M3 | `core.hooksPath` enforcement removed from `tayyar-serve` | 1 unit test + the SSH hook e2e test broke. On the first attempt the e2e did not catch it (the repository config already pointed to the right place); a test that changes the repository config was added |
+| M4 | The forced command allowed `git-upload-archive` | unit + e2e injection test broke |
+| M5 | `expectedOid` ignored on branch deletion (no CAS) | "deletes with compare-and-swap" broke |
+| M6 | Ban on deleting the default branch removed | 6 tests broke (`main` was deleted, later tests failed in a chain) |
+| M7 | `--no-ext-diff` / `--no-textconv` removed from diff | The `.gitattributes` test broke (the marker file was created) |
+| M8 | Diff line limit disabled | 1 e2e + 1 unit broke |
+| M9 | `DiffView` line rendered with `dangerouslySetInnerHTML` | 2 web tests broke (DiffView XSS, commit detail) |
+| M10 | `-c receive.maxInputSize` removed from `receive-pack` | The push size e2e test broke |
 
-## 4. Tarayıcı duman testi (P5-09, P5-10)
+## 4. Browser smoke test (P5-09, P5-10)
 
-`apps/web/scripts/ui-smoke.mjs`, üretim derlemesi + Chrome, geçici `ADMIN` hesabıyla (test sonunda askıya alındı). Faz 1–4 adımlarına ek Faz 5 adımları:
+`apps/web/scripts/ui-smoke.mjs`, production build + Chrome, with a temporary `ADMIN` account (suspended at the end of the test). Phase 5 steps in addition to the Phase 1–4 steps:
 
-1. Web arayüzünden `repository:write` PAT oluşturma.
-2. Kimliksiz `git ls-remote` reddi; web origin'i üzerinden gerçek `git` ile clone ve push.
-3. Clone kutusu, Branch'ler, Commit'ler, commit detayı (commit mesajındaki `<img onerror>` yazı olarak görünür, çalışmaz), Karşılaştır.
-4. SSH key ekleme ve parmak izinin görünmesi; branch silme.
+1. Creating a `repository:write` PAT from the web interface.
+2. Rejection of an unauthenticated `git ls-remote`; clone and push with real `git` through the web origin.
+3. Clone box, Branches, Commits, commit detail (`<img onerror>` in the commit message appears as text and does not run), Compare.
+4. Adding an SSH key and seeing the fingerprint; deleting a branch.
 
-Sonuç: 21/21 adım geçti, **0 CSP ihlali**.
+Result: 21/21 steps passed, **0 CSP violations**.
 
-## 5. Docker yığını (P5-11)
+## 5. Docker stack (P5-11)
 
-`docker compose --profile full` (dev override ile `127.0.0.1:8080` ve `127.0.0.1:2222`), gerçek `git` ve `ssh` istemcisi, geçici kullanıcı (test sonunda askıya alındı, test repoları çöpe taşındı):
+`docker compose --profile full` (with the dev override, `127.0.0.1:8080` and `127.0.0.1:2222`), real `git` and `ssh` clients, a temporary user (suspended at the end of the test, test repositories moved to the trash):
 
-| Kontrol | Sonuç |
+| Check | Result |
 |---|---|
-| Repo yanıtında clone adresleri (`APP_ORIGINS` ve `GIT_SSH_URL`'den) | ✅ |
-| Nginx üzerinden kimliksiz `ls-remote` reddi | ✅ |
-| Nginx üzerinden HTTPS push, 12 MiB sıkıştırılamaz dosya push'u (genel 10 MiB gövde sınırının üstünde) | ✅ |
-| Nginx üzerinden v2 clone | ✅ |
-| Dumb HTTP yolu (`/repo.git/HEAD`) ve `/internal/*` `404` | ✅ |
-| Gerçek `sshd` üzerinden v2 clone, push ve tag push | ✅ |
-| Geçmişte HTTPS ve SSH push'ları birlikte; post-receive varsayılan branch'i ayarladı | ✅ |
-| Komutsuz giriş mesajla reddedilir (shell yok), keyfi komut çalışmaz, `git-upload-archive` reddedilir, port yönlendirme reddedilir, bilinmeyen key giriş yapamaz | ✅ |
-| `:3101` nginx'ten (`api-internal` çözülmez, IP'ler zaman aşımı / bağlantı reddi) ve web'den (ağa erişim yok) erişilemez; git-ssh'ten erişilir (token'sız `401`) | ✅ |
-| `git-ssh` container'ı yeniden oluşturulunca host key parmak izi aynı, yeniden üretilmez | ✅ |
-| `git-ssh`: UID 10001, salt okunur kök, `cap_drop: ALL` | ✅ |
-| `pnpm stack:up` / `stack:down` `.env`'deki token ile doğrudan çalışır | ✅ |
+| Clone URLs in the repository response (from `APP_ORIGINS` and `GIT_SSH_URL`) | ✅ |
+| Rejection of an unauthenticated `ls-remote` through Nginx | ✅ |
+| HTTPS push through Nginx, push of a 12 MiB incompressible file (above the general 10 MiB body limit) | ✅ |
+| v2 clone through Nginx | ✅ |
+| Dumb HTTP path (`/repo.git/HEAD`) and `/internal/*` `404` | ✅ |
+| v2 clone, push and tag push through the real `sshd` | ✅ |
+| HTTPS and SSH pushes together in the history; post-receive set the default branch | ✅ |
+| Login without a command is rejected with a message (no shell), arbitrary commands do not run, `git-upload-archive` is rejected, port forwarding is rejected, an unknown key cannot log in | ✅ |
+| `:3101` is not reachable from nginx (`api-internal` does not resolve, IPs time out / connection refused) or from web (no network access); reachable from git-ssh (`401` without a token) | ✅ |
+| When the `git-ssh` container is re-created the host key fingerprint is the same, it is not regenerated | ✅ |
+| `git-ssh`: UID 10001, read-only root, `cap_drop: ALL` | ✅ |
+| `pnpm stack:up` / `stack:down` work directly with the token in `.env` | ✅ |
 
-Bu doğrulama sırasında bir hata bulundu: iç Nest uygulamasına verilen `logger` seçeneği Nest'in global log seviyesini değiştiriyor ve ana API'nin bilgi loglarını (ör. "Internal API listening") susturuyordu. Seçenek kaldırıldı.
+A bug was found during this verification: the `logger` option given to the internal Nest application changed Nest's global log level and silenced the main API's info logs (e.g. "Internal API listening"). The option was removed.
 
-## 6. Bilinen sınırlar
+## 6. Known limitations
 
-1. **TLS yok (Faz 10).** "HTTPS" clone adresi geliştirmede `http://`. Basic kimlik bilgileri TLS olmadan ağda açık gider; üretimde TLS zorunlu.
-2. **Merge request, kod inceleme ve korumalı branch kuralları yok** (Faz 6 ve sonrası). Branch koruması şimdilik yalnızca "varsayılan branch silinemez" ve rol kuralları.
-3. **Tag yönetimi web'de yok.** Tag'ler yalnızca push ile oluşturulur ve silinir (`MAINTAINER`).
-4. **Arşiv (zip/tar) indirme yok.** `git-upload-archive` bilinçli olarak kapalı (ADR-033); web/API üzerinden arşiv indirme sonraki fazlara kaldı.
-5. **Diff görünümü sade:** sözdizimi renklendirme, kelime düzeyinde diff ve yan yana görünüm yok. Limitler: 300 dosya, 5000 satır, 2 MiB; aşılınca dosya özetle gösterilir. Karşılaştırma en fazla 250 commit listeler; branch listesi 1000 ile sınırlı.
-6. **Hook token anahtarı süreç başına.** API, bir push sürerken yeniden başlatılırsa o push reddedilir; tekrar denemek yeterli. Tek API örneği varsayılıyor.
-7. **HTTP gövde sınırı (413) e2e'de tetiklenmiyor:** git kendi `receive.maxInputSize` sınırında daha önce duruyor. Bu ikinci katman unit testle (gzip bombası dahil) doğrulandı.
-8. **Limitler varsayılan değerlerde (Q3 açık):** push 2 GiB, hareketsizlik zaman aşımı 10 dk, eşzamanlı transport 8, disk eşiği 1 GiB. Hepsi env ile ayarlanır.
-9. **Git LFS yok** (Q6, kapsam dışı).
-10. **Tarayıcı duman testi ve tam Docker yığını doğrulaması CI'da çalışmaz** (Chrome ve çalışan yığın gerekir); elle çalıştırıldı. CI'da `git-ssh` imajı gerçek `sshd` ile ama sahte iç API'ye karşı test ediliyor.
-11. **Geliştirme ortamında (`pnpm dev`) SSH yok.** `git-ssh` yalnızca Docker yığınında çalışır; `GIT_SSH_URL` boşken arayüz SSH adresi göstermez.
+1. **No TLS (Phase 10).** The "HTTPS" clone URL is `http://` in development. Without TLS, Basic credentials travel in the clear on the network; TLS is mandatory in production.
+2. **No merge requests, code review or protected branch rules** (Phase 6 and later). For now, branch protection is only "the default branch cannot be deleted" and the role rules.
+3. **No tag management in the web.** Tags are created and deleted only by push (`MAINTAINER`).
+4. **No archive (zip/tar) download.** `git-upload-archive` is deliberately disabled (ADR-033); archive download via the web/API was left for later phases.
+5. **The diff view is plain:** no syntax highlighting, word-level diff or side-by-side view. Limits: 300 files, 5000 lines, 2 MiB; when exceeded, the file is shown as a summary. Comparison lists at most 250 commits; the branch list is limited to 1000.
+6. **The hook token key is per process.** If the API is restarted while a push is running, that push is rejected; retrying is enough. A single API instance is assumed.
+7. **The HTTP body limit (413) is not triggered in e2e:** git stops earlier at its own `receive.maxInputSize` limit. This second layer was verified with a unit test (including a gzip bomb).
+8. **Limits are at their default values (Q3 open):** push 2 GiB, inactivity timeout 10 min, concurrent transports 8, disk threshold 1 GiB. All are set via env.
+9. **No Git LFS** (Q6, out of scope).
+10. **The browser smoke test and the full Docker stack verification do not run in CI** (they need Chrome and a running stack); they were run manually. In CI the `git-ssh` image is tested with a real `sshd` but against a fake internal API.
+11. **No SSH in the development environment (`pnpm dev`).** `git-ssh` runs only in the Docker stack; while `GIT_SSH_URL` is empty the interface does not show an SSH URL.
 
 ## 7. CI
 
-GitHub Actions `CI` iş akışı her commit'te çalışıyor: lint, unit, e2e (PostgreSQL servisi, gerçek `git` istemcisiyle HTTPS ve SSH forced command), build, Docker imajları (non-root, API ve `git-ssh` imajlarında aynı Git sürümü, `git-ssh` token'sız başlamaz, `sshd -t`, sağlık kontrolü), `infrastructure/git-ssh/smoke.mjs` ile gerçek `sshd` duman testi (push, v2 clone, reddedilen repoda API mesajı, keyfi komut reddi, UID 10001) ve gitleaks.
+The GitHub Actions `CI` workflow runs on every commit: lint, unit, e2e (PostgreSQL service, HTTPS and the SSH forced command with the real `git` client), build, Docker images (non-root, the same Git version in the API and `git-ssh` images, `git-ssh` does not start without a token, `sshd -t`, health check), real `sshd` smoke test with `infrastructure/git-ssh/smoke.mjs` (push, v2 clone, API message on a rejected repository, arbitrary command rejected, UID 10001) and gitleaks.
 
-Faz 5'in tüm kod commit'lerinde CI çalıştı. `5c5da2c` ve `ffdada2`'de `git-ssh` duman testi Linux runner'da kırıldı: geçici dizin 0700 izinliydi, sahibi runner kullanıcısıydı, bu yüzden stub API container'ı (UID 10001) mount edilen açık anahtarı okuyamadı ve her giriş reddedildi. macOS'ta Docker Desktop bu izinleri yok saydığı için yerelde görülmemişti. `9779ad1`'de anahtar mount yerine ortam değişkeniyle geçirildi.
+CI ran on all Phase 5 code commits. In `5c5da2c` and `ffdada2` the `git-ssh` smoke test broke on the Linux runner: the temporary directory had 0700 permissions and was owned by the runner user, so the stub API container (UID 10001) could not read the mounted public key and every login was rejected. It was not seen locally because Docker Desktop on macOS ignores these permissions. In `9779ad1` the key was passed via an environment variable instead of a mount.
 
-Son kod commit'i `9779ad1` için çalıştırma 47653629956: **üç iş de başarılı** (lint/typecheck/test/build; Docker imajları, imaj kontrolleri ve gerçek `sshd` duman testi; gitleaks).
+Run 47653629956 for the last code commit `9779ad1`: **all three jobs succeeded** (lint/typecheck/test/build; Docker images, image checks and the real `sshd` smoke test; gitleaks).

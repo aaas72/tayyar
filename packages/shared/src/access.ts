@@ -133,7 +133,7 @@ export const RepositorySchema = z.object({
   cloneUrls: z.object({ https: z.string(), ssh: z.string().nullable() }),
   /** open issues (ADR-058 §12, the menu's counter); only on a single repository's view */
   openIssues: z.number().int().optional(),
-  /** open dependency alerts (ADR-074 §9, the "Güvenlik" tab's counter); only on a single repository's view */
+  /** open dependency alerts (ADR-074 §9, the "Security" tab's counter); only on a single repository's view */
   openSecurityAlerts: z.number().int().optional(),
   /** push secret scanning (ADR-064 §4); only on a single repository's view */
   secretScanEnabled: z.boolean().optional(),

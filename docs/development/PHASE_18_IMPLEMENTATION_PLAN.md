@@ -1,54 +1,54 @@
-# Faz 18: Blame Görünümü Uygulama Planı
+# Phase 18: Blame View Implementation Plan
 
-> **Durum:** Uygulandı ve onaylandı (2026-12-13: "Onaylıyorum, #5'e geç") ([test raporu](PHASE_18_TEST_REPORT.md)); plan onayı 2026-12-13: "Onaylıyorum, başla" · **Tarih:** 2026-12-13 · **Onay:** Faz 17 onayı ve "#4'e geç"; blok düzeni ("Solda bilgi sütunu") ve geçiş ("Kod | Blame seçici") 2026-12-13
-> İlgili: [ADR-069](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-069) · GitHub issue #4 · [GIT_ENGINE_DESIGN](../architecture/GIT_ENGINE_DESIGN.md) §4, §6
+> **Status:** Implemented and approved (2026-12-13: "approved, move on to #5") ([test report](PHASE_18_TEST_REPORT.md)); plan approved 2026-12-13: "approved, start" · **Date:** 2026-12-13 · **Approval:** Phase 17 approval and "move on to #4"; block layout ("info column on the left") and switching ("Code | Blame switcher") 2026-12-13
+> Related: [ADR-069](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-069) · GitHub issue #4 · [GIT_ENGINE_DESIGN](../architecture/GIT_ENGINE_DESIGN.md) §4, §6
 
-Faz 18 ile kullanıcı bir dosyanın her satırını en son kimin, hangi commit'te değiştirdiğini görür. Aynı commit'ten gelen ardışık satırlar tek blokta toplanır. Blokta yazar, tarih, commit konusu ve "bu commit'ten önceki hâli" bağlantısı vardır.
+With Phase 18, users see who last changed each line of a file and in which commit. Consecutive lines from the same commit are grouped in one block. A block has the author, date, commit subject and a "version before this commit" link.
 
-## 1. Kararlar
+## 1. Decisions
 
-| # | Karar | Kaynak |
+| # | Decision | Source |
 |---|---|---|
-| 1 | Adres `/<ns>/<repo>/blame/<ref>/<yol>`; `#L<n>` satır bağlantıları çalışır | ADR-069 §1 |
-| 2 | Yeni alt komut `blame --porcelain --no-textconv --ignore-revs-file= <commit-oid> -- <yol>`; revizyon her zaman çözülmüş OID, repodaki yok sayma listesi sıfırlanır | §2 |
-| 3 | Yalnızca metin dosyası; 1 MiB / 5.000 satır üstü `422 blame_too_large`; 10 sn üstü `503 blame_timeout` | §3 |
-| 4 | Sonuç commit OID + yol anahtarıyla bellekte önbelleklenir (64 sonuç / 32 MB) | §4 |
-| 5 | `repository.read`, göremeyen için `404`; okuma olduğu için audit yok | §5 |
-| 6 | Solda bilgi sütunu (tarih, yazar, konu, kısa SHA), yaş şeridi (5 ton), "önceki hâli" bağlantısı; dosya başlığında Kod \| Blame seçici | §7, ürün sahibi kararı |
+| 1 | URL `/<ns>/<repo>/blame/<ref>/<path>`; `#L<n>` line links work | ADR-069 §1 |
+| 2 | New subcommand `blame --porcelain --no-textconv --ignore-revs-file= <commit-oid> -- <path>`; the revision is always a resolved OID, the repository's ignore list is reset | §2 |
+| 3 | Text files only; above 1 MiB / 5,000 lines `422 blame_too_large`; above 10 s `503 blame_timeout` | §3 |
+| 4 | The result is cached in memory keyed by commit OID + path (64 results / 32 MB) | §4 |
+| 5 | `repository.read`, `404` for users who cannot see it; no audit since it is a read | §5 |
+| 6 | Info column on the left (date, author, subject, short SHA), age strip (5 shades), "previous version" link; Code \| Blame switcher in the file header | §7, product owner decision |
 
 ## 2. API
 
-| Uç | İş | İzin |
+| Endpoint | Job | Permission |
 |---|---|---|
-| `GET /v1/repos/:ns/:repo/blame?ref=&path=` | blame: satırlar, aralıklar, commit bilgileri | `repository.read` (`404`), oturum veya `api:read` token |
+| `GET /v1/repos/:ns/:repo/blame?ref=&path=` | blame: lines, ranges, commit details | `repository.read` (`404`), session or `api:read` token |
 
-Yanıt: `{ commit, path, lines, commits: { <oid>: { author, authorTime, summary, previous, boundary } }, ranges: [{ start, count, commit, originalStart }] }`. Hatalar: `ref_not_found`, `path_not_found` (404), `not_a_file`, `blame_binary`, `blame_too_large` (422), `blame_timeout` (503).
+Response: `{ commit, path, lines, commits: { <oid>: { author, authorTime, summary, previous, boundary } }, ranges: [{ start, count, commit, originalStart }] }`. Errors: `ref_not_found`, `path_not_found` (404), `not_a_file`, `blame_binary`, `blame_too_large` (422), `blame_timeout` (503).
 
-## 3. İş kalemleri
+## 3. Work items
 
-| ID | İş | Test |
+| ID | Work | Test |
 |---|---|---|
-| P18-01 | ADR-069, plan; GIT_ENGINE §6 satırı, yol haritası, issue #4 | – |
-| P18-02 | Paylaşılan: blame yanıt şeması, sınırlar, yaş tonu hesabı | birim |
-| P18-03 | `GitReader.blame`: `blame` alt komutu (izin listesi), porcelain ayrıştırıcı (aralıklar, `previous`, `boundary`, sekme ve özel karakterli satırlar, boş dosya), süre sınırı | birim, gerçek `git`: sonuç `git blame --line-porcelain` ile satır satır aynı (çok yazar, taşınan satır, yeniden adlandırma, ilk commit, CRLF, boş satırlar, Unicode) |
-| P18-04 | Blame servisi ve ucu: ref çözümleme, yol doğrulama, ikili/boyut/satır sınırı, LRU önbellek, hata kodları | e2e: yetki (`404`), sınırlar, ikili, olmayan yol/ref, önbellek (ikinci çağrıda `git` yok), `api:read` token |
-| P18-05 | Arayüz: blame sayfası (bilgi sütunu, yaş şeridi, önceki hâl bağlantısı, satır bağlantıları), dosya başlığında Kod \| Blame seçici, hata mesajları | bileşen testleri (XSS: yazar adı ve konu metin; aralıklar; önceki hâl adresi; seçici) |
-| P18-06 | Duman testi (blame açılır, satır bağlantısı, önceki hâl, yetkisiz kullanıcı `404`), test raporu, `PROJECT_STATUS` | duman testi, 0 CSP ihlali |
+| P18-01 | ADR-069, plan; GIT_ENGINE §6 row, roadmap, issue #4 | – |
+| P18-02 | Shared: blame response schema, limits, age shade calculation | unit |
+| P18-03 | `GitReader.blame`: `blame` subcommand (allowlist), porcelain parser (ranges, `previous`, `boundary`, lines with tabs and special characters, empty file), time limit | unit, real `git`: result identical line by line to `git blame --line-porcelain` (multiple authors, moved line, rename, first commit, CRLF, empty lines, Unicode) |
+| P18-04 | Blame service and endpoint: ref resolution, path validation, binary/size/line limit, LRU cache, error codes | e2e: permission (`404`), limits, binary, non-existent path/ref, cache (no `git` on the second call), `api:read` token |
+| P18-05 | UI: blame page (info column, age strip, previous version link, line links), Code \| Blame switcher in the file header, error messages | component tests (XSS: author name and subject as text; ranges; previous version URL; switcher) |
+| P18-06 | Smoke test (blame opens, line link, previous version, unauthorized user `404`), test report, `PROJECT_STATUS` | smoke test, 0 CSP violations |
 
-## 4. Çıkış kriterleri
+## 4. Exit criteria
 
-| # | Kriter |
+| # | Criterion |
 |---|---|
-| B1 | Blame sonucu `git blame` çıktısıyla birebir aynı (gerçek git reposunda birim test) |
-| B2 | Aynı commit'ten gelen ardışık satırlar tek blokta; blokta yazar, kısa SHA (commit sayfasına bağlantı), konu, göreli tarih; yaş şeridi |
-| B3 | "Bu commit'ten önceki hâli" bir önceki revizyonun blame'ini açar (yeniden adlandırılmış yolda da); ilk commit'te bağlantı yok |
-| B4 | Dosya görünümünden Kod \| Blame seçiciyle geçilir; `#L<n>` blame'de satırı işaretler |
-| B5 | İkili ve sınırı aşan dosyada anlaşılır mesaj; süre sınırı aşımı `503 blame_timeout`, sunucu takılmaz |
-| B6 | Okuma yetkisi olmayan kullanıcı `404` alır; `api:read` token çalışır |
-| B7 | Yazar adı, commit konusu ve satırlar yalnızca metin olarak gösterilir (XSS testi) |
-| B8 | Duman testinde blame akışı; 0 CSP ihlali |
+| B1 | The blame result is identical to the `git blame` output (unit test in a real git repository) |
+| B2 | Consecutive lines from the same commit are in one block; the block has the author, short SHA (link to the commit page), subject, relative date; age strip |
+| B3 | "Version before this commit" opens the blame of the previous revision (also on a renamed path); no link on the first commit |
+| B4 | Switching from the file view with the Code \| Blame switcher; `#L<n>` marks the line in blame |
+| B5 | A clear message for binary files and files over the limit; time limit overrun `503 blame_timeout`, the server does not hang |
+| B6 | A user without read permission gets `404`; an `api:read` token works |
+| B7 | Author name, commit subject and lines are shown only as text (XSS test) |
+| B8 | Blame flow in the smoke test; 0 CSP violations |
 
-## 5. Riskler
+## 5. Risks
 
-- **Uzun geçmiş:** binlerce commit'lik bir dosyada `git blame` saniyeler sürebilir. Süre sınırı, süreç havuzu ve önbellek korur; kullanıcıya "tekrar deneyin" mesajı gösterilir.
-- **`.mailmap`:** git'in varsayılanı uygulandığı için blame'deki yazar adı, commit sayfasındaki ham addan farklı olabilir (git ile aynı davranış).
+- **Long history:** on a file with thousands of commits `git blame` can take seconds. The time limit, process pool and cache protect against this; the user is shown a "try again" message.
+- **`.mailmap`:** since git's default applies, the author name in blame can differ from the raw name on the commit page (same behavior as git).

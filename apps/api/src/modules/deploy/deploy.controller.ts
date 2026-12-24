@@ -31,7 +31,7 @@ function plain(res: Response, text: string): string {
   return text;
 }
 
-/** "Sunucu bağla" (ADR-082): the repository's maintainers manage its servers. Session only: a token cannot mint a token. */
+/** "Connect a server" (ADR-082): the repository's maintainers manage its servers. Session only: a token cannot mint a token. */
 @Controller('v1/repos')
 export class DeployTargetsController {
   constructor(private readonly deploy: DeployService) {}

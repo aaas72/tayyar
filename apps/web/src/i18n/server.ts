@@ -4,7 +4,7 @@ import { DICTIONARIES, type Messages } from "./dictionaries";
 
 /**
  * The language of a request (ADR-084): the person's cookie, else the
- * installation's default (TAYYAR_DEFAULT_LOCALE), else Turkish.
+ * installation's default (TAYYAR_DEFAULT_LOCALE), else English (ADR-085).
  */
 export async function requestLocale(): Promise<Locale> {
   const cookie = (await cookies()).get(LOCALE_COOKIE)?.value;

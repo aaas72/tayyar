@@ -1,103 +1,103 @@
-# Faz 1: Altyapı Uygulama Planı
+# Phase 1: Infrastructure Implementation Plan
 
-> **Durum:** Tamamlandı (2026-12-03). Sonuçlar ve kanıtlar: [PHASE_1_REPORT](PHASE_1_REPORT.md) · **Tarih:** 2026-12-03
-> İlgili: [DEVELOPMENT_ROADMAP](DEVELOPMENT_ROADMAP.md) · [SYSTEM_ARCHITECTURE](../architecture/SYSTEM_ARCHITECTURE.md) · [SECURITY_ARCHITECTURE](../architecture/SECURITY_ARCHITECTURE.md)
+> **Status:** Completed (2026-12-03). Results and evidence: [PHASE_1_REPORT](PHASE_1_REPORT.md) · **Date:** 2026-12-03
+> Related: [DEVELOPMENT_ROADMAP](DEVELOPMENT_ROADMAP.md) · [SYSTEM_ARCHITECTURE](../architecture/SYSTEM_ARCHITECTURE.md) · [SECURITY_ARCHITECTURE](../architecture/SECURITY_ARCHITECTURE.md)
 
-Faz 1'in amacı, sonraki fazların üzerine inşa edileceği **çalışan, test edilen ve güvenli varsayılanlara sahip** bir monorepo iskeleti kurmaktır. Faz 1 iş kuralı içermez: kullanıcı, auth ve repo özellikleri yoktur.
+The goal of Phase 1 is to set up a monorepo skeleton that is **working, tested and has secure defaults**, on which the later phases will be built. Phase 1 contains no business rules: there are no user, auth or repository features.
 
 ---
 
-## 1. Ortam analizi (2026-12-03)
+## 1. Environment analysis (2026-12-03)
 
-| Araç | Sürüm | Durum |
+| Tool | Version | Status |
 |---|---|---|
 | macOS | Darwin 25.6 (arm64) | ✅ |
 | Node.js | 24.20.0 | ✅ (`engines: >=24`) |
-| pnpm | 12.4.1 | ✅ (`packageManager` ile sabitlendi) |
+| pnpm | 12.4.1 | ✅ (pinned with `packageManager`) |
 | Docker / Compose | 29.8.2 / v5.5.1 | ✅ |
-| Git | 2.54.0 | ✅ (`merge-tree --write-tree`, `http-backend` mevcut) |
-| OpenSSH | 10.3p1 | ✅ (Faz 5 yerel testleri için) |
-| gh CLI | 2.100.0 | ✅ (oturum açık) |
-| psql | – | Kurulmadı, gerek yok (`docker compose exec postgres psql`) |
+| Git | 2.54.0 | ✅ (`merge-tree --write-tree`, `http-backend` available) |
+| OpenSSH | 10.3p1 | ✅ (for the local tests of Phase 5) |
+| gh CLI | 2.100.0 | ✅ (logged in) |
+| psql | – | Not installed, not needed (`docker compose exec postgres psql`) |
 
-**Port çakışmaları:** 5432, 5433 ve 5434 başka projelerin container'larında kullanılıyor. Bu yüzden PostgreSQL `127.0.0.1:5440` üzerinde çalışır. 3000 ve 3001 portları boş.
+**Port conflicts:** 5432, 5433 and 5434 are used by containers of other projects. That is why PostgreSQL runs on `127.0.0.1:5440`. Ports 3000 and 3001 are free.
 
-## 2. Tamamlanan işler (commit `9ea5ee2`)
+## 2. Completed work (commit `9ea5ee2`)
 
-| # | İş | Kanıt |
+| # | Task | Evidence |
 |---|---|---|
-| ✅ | pnpm workspace (`apps/*`, `packages/*`), kök script'ler (`dev`, `build`, `lint`, `test`, `test:e2e`, `db:*`) | `pnpm -r run build` ve `lint` hatasız |
-| ✅ | `apps/web`: Next.js 16.4 (App Router, TS, Tailwind, ESLint) | `next build` başarılı |
-| ✅ | `apps/api`: NestJS 12 (ESM, Vitest, oxlint). Dış telemetri paketleri (`@nestjs/observe`, `@nestjs/mau`) kaldırıldı. | `nest build` başarılı |
-| ✅ | PostgreSQL 18 (Docker Compose), yalnızca `127.0.0.1:5440`, `pgdata` volume, healthcheck | `docker compose ps` → healthy. `down` + `up` sonrası veri korunuyor (test edildi) |
-| ✅ | Prisma 7.10.1 + `@prisma/adapter-pg`, `prisma.config.ts`, ilk migration (`users`) | `prisma migrate dev` başarılı |
-| ✅ | `GET /api/health`: DB'ye `SELECT 1` gönderir. Başarılıysa 200, DB kapalıysa 503 döner. | Unit 2/2, e2e 2/2. DB durdurulunca 503 alındı. |
-| ✅ | Web ↔ API: Next.js `rewrites` ile `/api/*` → API, ana sayfada durum kartı | `curl :3000/api/health` → 200 |
-| ✅ | Kök `.env` (rastgele parola, `chmod 600`, git-ignored), `.env.example`, `.gitignore` | Staged dosyalarda gerçek parola yok (taranarak doğrulandı) |
-| ✅ | GitHub private repo, ilk commit | `github.com/ensarsnr/tayyar` (PRIVATE) |
-| ✅ | Mimari dokümanlar ve ADR'ler (bu teslim) | `docs/` |
+| ✅ | pnpm workspace (`apps/*`, `packages/*`), root scripts (`dev`, `build`, `lint`, `test`, `test:e2e`, `db:*`) | `pnpm -r run build` and `lint` without errors |
+| ✅ | `apps/web`: Next.js 16.4 (App Router, TS, Tailwind, ESLint) | `next build` succeeds |
+| ✅ | `apps/api`: NestJS 12 (ESM, Vitest, oxlint). External telemetry packages (`@nestjs/observe`, `@nestjs/mau`) removed. | `nest build` succeeds |
+| ✅ | PostgreSQL 18 (Docker Compose), only `127.0.0.1:5440`, `pgdata` volume, healthcheck | `docker compose ps` → healthy. Data is kept after `down` + `up` (tested) |
+| ✅ | Prisma 7.10.1 + `@prisma/adapter-pg`, `prisma.config.ts`, first migration (`users`) | `prisma migrate dev` succeeds |
+| ✅ | `GET /api/health`: sends `SELECT 1` to the DB. Returns 200 on success, 503 if the DB is down. | Unit 2/2, e2e 2/2. Got 503 when the DB was stopped. |
+| ✅ | Web ↔ API: `/api/*` → API with Next.js `rewrites`, status card on the home page | `curl :3000/api/health` → 200 |
+| ✅ | Root `.env` (random password, `chmod 600`, git-ignored), `.env.example`, `.gitignore` | No real password in the staged files (verified by scanning) |
+| ✅ | GitHub private repository, first commit | `github.com/ensarsnr/tayyar` (PRIVATE) |
+| ✅ | Architecture documents and ADRs (this delivery) | `docs/` |
 
-## 3. Fark analizi: Hedef mimari ↔ mevcut durum
+## 3. Gap analysis: target architecture ↔ current state
 
-> Bu bölüm [mimari denetim](../architecture/ARCHITECTURE_REVIEW.md) (2026-12-03) sonrasında güncellendi. Faz 1'in **kesin** gereksinimleri ve tamamlanma kriterleri o raporun §4–§5 bölümleridir; bu plan onları iş kalemlerine böler.
+> This section was updated after the [architecture review](../architecture/ARCHITECTURE_REVIEW.md) (2026-12-03). The **binding** requirements and completion criteria of Phase 1 are §4–§5 of that report; this plan breaks them down into work items.
 
-| Hedef (mimari dokümanlar) | Mevcut | Aksiyon |
+| Target (architecture documents) | Current | Action |
 |---|---|---|
-| Uygulama en az yetkili DB rolüyle bağlanır | **Superuser ile bağlanıyor** (doğrulandı) | P1-05 |
-| Postgres yalnızca internal ağda, port yalnızca dev override ile | Varsayılan ağ, port base compose'da | P1-06 |
-| `packages/shared` | Yok (`packages/.gitkeep`) | P1-03 |
-| `infrastructure/docker`, `infrastructure/nginx` | Yok | P1-07, P1-08 |
-| Nginx reverse proxy | Yok (geliştirmede Next.js rewrites) | P1-08 |
-| Ortam değişkeni doğrulaması (fail-fast, `*_FILE`) | Yalnızca `DATABASE_URL` kontrolü | P1-04 |
-| Liveness / readiness ayrımı | Tek `/api/health` (DB'ye bağlı) | P1-09 |
-| API modül yapısı (`src/core`, `src/modules`) | `src/health`, `src/prisma`, `src/config` | P1-02 |
-| CI (lint, test, e2e, build, secret taraması) | Yok | P1-13 |
-| Web testleri | Yok (yalnızca lint ve build) | P1-10 |
-| Shell'siz Git / `$queryRawUnsafe` yasağı için otomatik kontrol | Yok | P1-11 |
-| Next.js dev sunucusu yalnızca localhost'ta | `*:3000` dinliyor | P1-12 |
-| DB konvansiyonları (UUIDv7, `timestamptz`) | `users` tablosu eski konvansiyonda | Faz 2'de (users tablosu zaten yeniden tasarlanacak) |
-| `data_checksums`, `TimeZone=UTC` | Açık / UTC (doğrulandı) | – |
+| The application connects with a least-privilege DB role | **Connects as superuser** (verified) | P1-05 |
+| Postgres only on the internal network, port only with the dev override | Default network, port in the base compose | P1-06 |
+| `packages/shared` | Missing (`packages/.gitkeep`) | P1-03 |
+| `infrastructure/docker`, `infrastructure/nginx` | Missing | P1-07, P1-08 |
+| Nginx reverse proxy | Missing (Next.js rewrites in development) | P1-08 |
+| Environment variable validation (fail-fast, `*_FILE`) | Only a `DATABASE_URL` check | P1-04 |
+| Liveness / readiness split | A single `/api/health` (depends on the DB) | P1-09 |
+| API module structure (`src/core`, `src/modules`) | `src/health`, `src/prisma`, `src/config` | P1-02 |
+| CI (lint, test, e2e, build, secret scanning) | Missing | P1-13 |
+| Web tests | Missing (only lint and build) | P1-10 |
+| Automatic check for shell-free Git / the `$queryRawUnsafe` ban | Missing | P1-11 |
+| Next.js dev server only on localhost | Listens on `*:3000` | P1-12 |
+| DB conventions (UUIDv7, `timestamptz`) | `users` table in the old convention | In Phase 2 (the users table will be redesigned anyway) |
+| `data_checksums`, `TimeZone=UTC` | On / UTC (verified) | – |
 
-## 4. Kalan işler (onay sonrası)
+## 4. Remaining work (after approval)
 
-> 2026-12-03'te onaylandı ve tamamlandı. Her işin commit'i ve plandan sapmalar: [PHASE_1_REPORT §3–§4](PHASE_1_REPORT.md#3-yapılan-işler).
+> Approved and completed on 2026-12-03. The commit of each task and the deviations from the plan: [PHASE_1_REPORT §3–§4](PHASE_1_REPORT.md#3-work-done).
 
-| ID | İş | Ayrıntı | Yeni bağımlılık | Test |
+| ID | Task | Details | New dependency | Test |
 |---|---|---|---|---|
-| P1-01 | Kök `AGENTS.md` / `CLAUDE.md` | Yeni geliştirmelerde `docs/`'un okunmasını zorunlu kılan kısa yönerge | – | – |
-| P1-02 | API klasör yapısı | `src/health`, `src/prisma`, `src/config` → `src/core/{health,prisma,config}`. `src/modules/` (boş, README ile). Davranış değişmez. | – | Mevcut unit ve e2e testleri yeşil kalmalı |
-| P1-03 | `packages/shared` (`@tayyar/shared`) | ESM TS paketi, `tsc` ile `dist`'e derlenir. İlk içerik: health yanıt şemaları ve tipleri, ortak sabitler. API ve web bu tipleri kullanır. | `zod` ([ADR-022](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-022)) | Şema unit testi. Web ve API build'leri paylaşılan tipi kullanır. |
-| P1-04 | Env doğrulama | zod şeması: `DATABASE_URL`, `MIGRATION_DATABASE_URL` (yalnızca Prisma CLI), `API_HOST`, `API_PORT`, `NODE_ENV`. Her secret için `X_FILE` desteği (ikisi birden verilirse hata). Hatalı ya da eksik değerde değer **gösterilmeden** açıklayıcı hata verilir ve uygulama başlamaz. | – (zod) | Unit: eksik, hatalı, `_FILE`, ikisi birden senaryoları |
-| P1-05 | En az yetkili DB rolleri ([ADR-028](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-028)) | `infrastructure/docker/postgres/init/` script'i: `tayyar_migrator` (şema sahibi, DDL) ve `tayyar_app` (yalnızca DML) oluşturur. `REVOKE CREATE ON SCHEMA public FROM PUBLIC`, `ALTER DEFAULT PRIVILEGES FOR ROLE tayyar_migrator … TO tayyar_app`. `prisma migrate dev` için ayrı shadow DB (`tayyar_shadow`, sahibi migrator; `CREATEDB` verilmez). `prisma.config.ts` → `MIGRATION_DATABASE_URL`, API → `DATABASE_URL` (`tayyar_app`). Parolalar `.env`'den gelir. **Not:** Init script yalnızca boş volume'de çalışır, bu yüzden geliştirme volume'ü bir kez sıfırlanır (`docker compose down -v`; gerçek veri yok). | – | e2e: `current_user = tayyar_app`, `rolsuper = false`. `tayyar_app` ile `CREATE TABLE` ve `DROP TABLE` **reddedilir**. `tayyar_app` ile CRUD çalışır. Migration `tayyar_migrator` ile uygulanır. |
-| P1-06 | Compose yapısı ve ağlar ([ADR-029](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-029)) | `docker-compose.yml` (üretime benzer): `edge`, `app` (internal), `data` (internal) ağları; Postgres yalnızca `data`'da, **port yayını yok**. `docker-compose.dev.yml`: Postgres'e `devhost` ağı + `127.0.0.1:5440`. `.env`'de `COMPOSE_FILE=docker-compose.yml:docker-compose.dev.yml` olduğu için `pnpm db:up` değişmeden çalışır. (`gitint` ağı Faz 5'te eklenir.) | – | `docker network inspect`. Dev'de `127.0.0.1:5440` erişilebilir, `0.0.0.0` değil. Override olmadan Postgres'in host portu yok. |
-| P1-07 | Dockerfile'lar | `infrastructure/docker/api.Dockerfile`, `web.Dockerfile`: multi-stage, digest ile sabitlenmiş `node:24-alpine`, non-root UID `10001`, `pnpm deploy` ile yalnızca üretim bağımlılıkları, Next.js `output: 'standalone'`, `read_only` root FS ile çalışabilir (tmpfs: `/tmp`, `.next/cache`). api imajı, Faz 4'te Git eklenecek ortak base olarak tasarlanır. | – | `docker build` başarılı. `id -u` ≠ 0. Container'da `/api/health/live` 200. |
-| P1-08 | Nginx ve `full` profili | `infrastructure/nginx/nginx.conf`: `/` → web, `/api/` → `api:3001`, `/internal/` → 404, `~ \.git/` → 404 (Faz 5'e kadar), güvenlik header'ları, `client_max_body_size`, access log'da `Authorization` yok, `server_tokens off`. TLS Faz 10'da. Compose `full` profili: nginx + web + api + postgres; nginx dev'de yalnızca `127.0.0.1:8080` yayınlar. | – (image: `nginx:alpine`, digest ile sabit) | `curl 127.0.0.1:8080/api/health/ready` → 200. `/internal/x` ve `/a/b.git/info/refs` → 404. Header'lar mevcut. web ve nginx container'larından `postgres:5432`'ye TCP bağlantısı **başarısız**. |
-| P1-09 | Health ayrımı | `GET /api/health/live` (DB'siz, 200), `GET /api/health/ready` (DB, 200/503), `GET /api/health` = ready (geriye uyum). Container healthcheck `live`'ı kullanır. | – | Unit + e2e. DB durdurulunca `live` 200, `ready` 503. |
-| P1-10 | Web test altyapısı | Vitest + Testing Library. `HealthStatus` bileşeni için ok, hata ve yükleniyor durumları test edilir. | `vitest`, `@testing-library/react`, `@testing-library/jest-dom`, `jsdom`, `@vitejs/plugin-react` (dev) | `pnpm test` web dahil yeşil |
-| P1-11 | Güvenlik kontrolleri (statik) | `scripts/check-forbidden-apis.mjs`: `child_process` içinden `exec`/`execSync`/`execFile` + `shell: true`, `$queryRawUnsafe`, `$executeRawUnsafe` kullanımlarını bulursa hata verir. `pnpm lint`'e bağlanır. | – | Kasıtlı ihlal içeren fixture ile negatif test |
-| P1-12 | Next.js dev bind | `next dev --hostname 127.0.0.1 --port 3000` | – | `lsof` ile yalnızca 127.0.0.1 dinlendiği doğrulanır |
-| P1-13 | CI (GitHub Actions) | `.github/workflows/ci.yml`: Node 24, pnpm, frozen lockfile → lint (+P1-11) → typecheck → unit → e2e (Postgres service + rol init script) → build → `docker build`. Ayrı job: gitleaks. Action'lar commit SHA ile sabitlenir, `permissions: contents: read`. | – (Actions) | PR üzerinde yeşil çalıştırma |
-| P1-14 | Dokümantasyon | README (`full` profili, roller, volume sıfırlama notu), `.env.example` (yeni değişkenler, yer tutucular), dokümanlarda Faz 1 durumunun güncellenmesi | – | – |
+| P1-01 | Root `AGENTS.md` / `CLAUDE.md` | A short instruction that makes reading `docs/` mandatory for new development | – | – |
+| P1-02 | API folder structure | `src/health`, `src/prisma`, `src/config` → `src/core/{health,prisma,config}`. `src/modules/` (empty, with a README). Behavior does not change. | – | Existing unit and e2e tests must stay green |
+| P1-03 | `packages/shared` (`@tayyar/shared`) | ESM TS package, compiled to `dist` with `tsc`. First contents: health response schemas and types, shared constants. The API and the web use these types. | `zod` ([ADR-022](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-022)) | Schema unit test. The web and API builds use the shared type. |
+| P1-04 | Env validation | zod schema: `DATABASE_URL`, `MIGRATION_DATABASE_URL` (Prisma CLI only), `API_HOST`, `API_PORT`, `NODE_ENV`. `X_FILE` support for every secret (an error if both are given). For a wrong or missing value, a descriptive error is given **without showing** the value, and the application does not start. | – (zod) | Unit: missing, wrong, `_FILE`, both-given scenarios |
+| P1-05 | Least-privilege DB roles ([ADR-028](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-028)) | A script in `infrastructure/docker/postgres/init/`: creates `tayyar_migrator` (schema owner, DDL) and `tayyar_app` (DML only). `REVOKE CREATE ON SCHEMA public FROM PUBLIC`, `ALTER DEFAULT PRIVILEGES FOR ROLE tayyar_migrator … TO tayyar_app`. A separate shadow DB for `prisma migrate dev` (`tayyar_shadow`, owned by the migrator; `CREATEDB` is not granted). `prisma.config.ts` → `MIGRATION_DATABASE_URL`, API → `DATABASE_URL` (`tayyar_app`). Passwords come from `.env`. **Note:** The init script runs only on an empty volume, so the development volume is reset once (`docker compose down -v`; no real data). | – | e2e: `current_user = tayyar_app`, `rolsuper = false`. `CREATE TABLE` and `DROP TABLE` as `tayyar_app` are **refused**. CRUD works as `tayyar_app`. Migrations are applied as `tayyar_migrator`. |
+| P1-06 | Compose structure and networks ([ADR-029](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-029)) | `docker-compose.yml` (production-like): `edge`, `app` (internal), `data` (internal) networks; Postgres only on `data`, **no published port**. `docker-compose.dev.yml`: the `devhost` network + `127.0.0.1:5440` for Postgres. Because `.env` has `COMPOSE_FILE=docker-compose.yml:docker-compose.dev.yml`, `pnpm db:up` works unchanged. (The `gitint` network is added in Phase 5.) | – | `docker network inspect`. In dev, `127.0.0.1:5440` is reachable, `0.0.0.0` is not. Without the override, Postgres has no host port. |
+| P1-07 | Dockerfiles | `infrastructure/docker/api.Dockerfile`, `web.Dockerfile`: multi-stage, `node:24-alpine` pinned by digest, non-root UID `10001`, only production dependencies with `pnpm deploy`, Next.js `output: 'standalone'`, can run with a `read_only` root FS (tmpfs: `/tmp`, `.next/cache`). The api image is designed as the shared base to which Git will be added in Phase 4. | – | `docker build` succeeds. `id -u` ≠ 0. `/api/health/live` 200 in the container. |
+| P1-08 | Nginx and the `full` profile | `infrastructure/nginx/nginx.conf`: `/` → web, `/api/` → `api:3001`, `/internal/` → 404, `~ \.git/` → 404 (until Phase 5), security headers, `client_max_body_size`, no `Authorization` in the access log, `server_tokens off`. TLS in Phase 10. Compose `full` profile: nginx + web + api + postgres; in dev nginx publishes only `127.0.0.1:8080`. | – (image: `nginx:alpine`, pinned by digest) | `curl 127.0.0.1:8080/api/health/ready` → 200. `/internal/x` and `/a/b.git/info/refs` → 404. Headers present. A TCP connection from the web and nginx containers to `postgres:5432` **fails**. |
+| P1-09 | Health split | `GET /api/health/live` (no DB, 200), `GET /api/health/ready` (DB, 200/503), `GET /api/health` = ready (backward compatibility). The container healthcheck uses `live`. | – | Unit + e2e. With the DB stopped, `live` 200, `ready` 503. |
+| P1-10 | Web test infrastructure | Vitest + Testing Library. The ok, error and loading states of the `HealthStatus` component are tested. | `vitest`, `@testing-library/react`, `@testing-library/jest-dom`, `jsdom`, `@vitejs/plugin-react` (dev) | `pnpm test` green, including web |
+| P1-11 | Security checks (static) | `scripts/check-forbidden-apis.mjs`: fails if it finds `exec`/`execSync`/`execFile` + `shell: true` from `child_process`, `$queryRawUnsafe`, `$executeRawUnsafe`. Wired into `pnpm lint`. | – | Negative test with a fixture containing deliberate violations |
+| P1-12 | Next.js dev bind | `next dev --hostname 127.0.0.1 --port 3000` | – | `lsof` verifies that only 127.0.0.1 is listened on |
+| P1-13 | CI (GitHub Actions) | `.github/workflows/ci.yml`: Node 24, pnpm, frozen lockfile → lint (+P1-11) → typecheck → unit → e2e (Postgres service + role init script) → build → `docker build`. Separate job: gitleaks. Actions are pinned by commit SHA, `permissions: contents: read`. | – (Actions) | A green run on a PR |
+| P1-14 | Documentation | README (`full` profile, roles, volume reset note), `.env.example` (new variables, placeholders), updating the Phase 1 status in the documents | – | – |
 
-**Sıra:** P1-01 → P1-02 → P1-03 → P1-04 → P1-09 → P1-12 → P1-10 → P1-11 → P1-05 → P1-06 → P1-07 → P1-08 → P1-13 → P1-14. Her adımdan sonra tüm test paketi çalıştırılır.
+**Order:** P1-01 → P1-02 → P1-03 → P1-04 → P1-09 → P1-12 → P1-10 → P1-11 → P1-05 → P1-06 → P1-07 → P1-08 → P1-13 → P1-14. The whole test suite is run after each step.
 
-## 5. Kabul kriterleri
+## 5. Acceptance criteria
 
-Faz 1 tamamlanma kriterleri [ARCHITECTURE_REVIEW §5](../architecture/ARCHITECTURE_REVIEW.md#5-faz-1-tamamlanma-kriterleri) bölümünde **tek kaynak** olarak tutulur. Kriterlerin tamamı sağlanmadan Faz 1 tamamlandı sayılmaz.
+The Phase 1 completion criteria are kept in [ARCHITECTURE_REVIEW §5](../architecture/ARCHITECTURE_REVIEW.md#5-phase-1-completion-criteria) as the **single source**. Phase 1 does not count as completed until all criteria are met.
 
-## 6. Kapsam dışı (Faz 1)
+## 6. Out of scope (Phase 1)
 
-Kullanıcı ve auth, RBAC, repository ve Git işlemleri, Redis, TLS sertifikaları, üretim kurulumu, monitoring. Bunlar sonraki fazlarda yapılacaktır.
+Users and auth, RBAC, repository and Git operations, Redis, TLS certificates, production installation, monitoring. These will be done in later phases.
 
-## 7. Onay gereken kararlar
+## 7. Decisions needing approval
 
-> D1–D5, 2026-12-03'te Faz 1 onayıyla kabul edildi (D2 → [ADR-022](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-022) Accepted). D6 açık.
+> D1–D5 were accepted on 2026-12-03 with the Phase 1 approval (D2 → [ADR-022](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-022) Accepted). D6 is open.
 
-| # | Karar | Öneri |
+| # | Decision | Recommendation |
 |---|---|---|
-| D1 | Proje adı ve klasör: mevcut `tayyar` korunsun mu (önerilen yapıdaki `company-git` örnek kabul edilir)? | `tayyar` korunsun |
-| D2 | `zod`'un FE ve BE için ortak doğrulama kütüphanesi olması ([ADR-022](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-022)) | Kabul |
-| D3 | Dockerfile, Nginx ve `full` profilinin Faz 1'de yapılması (Faz 10'a bırakmak yerine) | Kabul: ağ izolasyonu ve reverse proxy erken doğrulanır |
-| D4 | GitHub Actions kullanımı (private repo dakika kotasından düşer) | Kabul |
-| D5 | Web testleri için Vitest + Testing Library (5 dev bağımlılığı) | Kabul |
-| D6 | Proposed durumdaki ADR'ler (011–016, 018, 020, 021, 023, 024, 030, 031, 033, 034) ve Q1a (şirket sahibi: `ADMIN` mi `AUDITOR` mı; proje oluşturma yetkisi) | Faz 2'ye geçmeden önce gözden geçirilsin |
+| D1 | Project name and folder: keep the current `tayyar` (the `company-git` in the proposed structure is taken as an example)? | Keep `tayyar` |
+| D2 | `zod` as the shared validation library for FE and BE ([ADR-022](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-022)) | Accept |
+| D3 | Doing the Dockerfile, Nginx and the `full` profile in Phase 1 (instead of leaving them to Phase 10) | Accept: network isolation and the reverse proxy are verified early |
+| D4 | Using GitHub Actions (counts against the private repository's minute quota) | Accept |
+| D5 | Vitest + Testing Library for web tests (5 dev dependencies) | Accept |
+| D6 | The ADRs in Proposed status (011–016, 018, 020, 021, 023, 024, 030, 031, 033, 034) and Q1a (company owner: `ADMIN` or `AUDITOR`; permission to create projects) | Review before moving on to Phase 2 |

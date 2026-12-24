@@ -1,7 +1,8 @@
 import { z } from 'zod';
+import { LOCALES, type Locale } from './locale.js';
 
 /**
- * "Bilgisayarını bağla" (ADR-080): a signed-in user gets a one-time code and
+ * "Connect your computer" (ADR-080): a signed-in user gets a one-time code and
  * a one-line command; run in a terminal, it sets the git identity and stores
  * an access token for this computer. No password is typed in the terminal.
  */
@@ -35,5 +36,11 @@ export const DeviceLinkExchangeRequestSchema = z.strictObject({
 });
 export type DeviceLinkExchangeRequest = z.infer<typeof DeviceLinkExchangeRequestSchema>;
 
-/** Name of the token a link creates; one per computer name. */
-export const deviceTokenName = (device: string): string => `Bilgisayar: ${device || 'adsız'}`;
+const DEVICE_TOKEN_WORDS: Record<Locale, [string, string]> = { tr: ['Bilgisayar', 'adsız'], en: ['Computer', 'unnamed'] };
+/** Name of the token a link creates; one per computer name, in the person's language. */
+export const deviceTokenName = (device: string, locale: Locale = 'tr'): string => {
+  const [computer, unnamed] = DEVICE_TOKEN_WORDS[locale];
+  return `${computer}: ${device || unnamed}`;
+};
+/** Every name the same computer's token may have, so a new link replaces it after a language change. */
+export const deviceTokenNames = (device: string): string[] => LOCALES.map((l) => deviceTokenName(device, l));

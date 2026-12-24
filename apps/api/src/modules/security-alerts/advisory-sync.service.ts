@@ -104,7 +104,7 @@ export class AdvisorySyncService implements OnApplicationBootstrap {
     });
   }
 
-  /** "Şimdi güncelle": downloads every ecosystem now, ignoring the daily schedule. */
+  /** "Update now": downloads every ecosystem now, ignoring the daily schedule. */
   startSync(by: ImportRequest): void {
     if (!this.config.ADVISORY_SYNC_ENABLED) throw new AdvisoryImportError('advisory_sync_disabled', 'Online update is off (ADVISORY_SYNC_ENABLED).');
     if (this.busy) throw AdvisoryImportError.busy();

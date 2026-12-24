@@ -23,7 +23,7 @@ export type LanguageStat = z.infer<typeof LanguageStatSchema>;
 export const RepoLanguagesSchema = z.object({
   /** null: the repository is empty or the ref has no commit */
   commit: z.string().nullable(),
-  /** largest first; small ones are folded into "Diğer" */
+  /** largest first; small ones are folded into "Other" */
   languages: z.array(LanguageStatSchema),
 });
 export type RepoLanguages = z.infer<typeof RepoLanguagesSchema>;

@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import {
-  DELETED_USER_DISPLAY_NAME,
+  DELETED_USER_DISPLAY_NAMES,
   type AdminUser,
   type CreateUserRequest,
   type CreateUserResponse,
@@ -24,6 +24,9 @@ import { PasswordPolicyError, PasswordService } from '../auth/password.service.j
 import { RESET_TOKEN_TTL_MS, ResetTokenService } from '../auth/reset-token.service.js';
 import { EmailOutboxService } from '../email/email-outbox.service.js';
 import { SessionService, type SessionUser } from '../auth/session.service.js';
+import { APP_CONFIG } from '../../core/config/config.module.js';
+import type { AppConfig } from '../../core/config/env.js';
+import { localeOr } from '../../core/i18n/server-text.js';
 
 export const USER_PAGE_SIZE = 50;
 
@@ -69,6 +72,7 @@ export class AdminUsersService {
     private readonly passwords: PasswordService,
     private readonly sessions: SessionService,
     @Inject(CLOCK) private readonly clock: Clock,
+    @Inject(APP_CONFIG) private readonly config: AppConfig,
   ) {}
 
   /**
@@ -388,7 +392,7 @@ export class AdminUsersService {
         data: {
           username,
           email: `${username}@deleted.invalid`,
-          displayName: DELETED_USER_DISPLAY_NAME,
+          displayName: DELETED_USER_DISPLAY_NAMES[localeOr(admin.locale, this.config.TAYYAR_DEFAULT_LOCALE)],
           passwordHash: null,
           status: 'DEACTIVATED',
           suspendedAt: user.suspendedAt ?? now,

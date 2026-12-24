@@ -55,7 +55,7 @@ function toTarget(row: TargetWithCreator): DeployTarget {
 }
 
 /**
- * "Sunucu bağla" (ADR-082). A maintainer issues a one-time code for a branch
+ * "Connect a server" (ADR-082). A maintainer issues a one-time code for a branch
  * and a directory; the script behind it, run once on the server, exchanges
  * the code for a deploy token that reads this one repository over Git HTTPS.
  * The server then pulls the branch every minute and reports what it deployed.

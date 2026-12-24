@@ -1,120 +1,120 @@
-# Faz 7 Test Raporu: Code Review ve Branch Protection
+# Phase 7 Test Report: Code Review and Branch Protection
 
-> **Tarih:** 2026-12-06 · **Kapsam:** P7-01 – P7-10 ([plan](PHASE_7_IMPLEMENTATION_PLAN.md), [ADR-043](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-043), [ADR-015](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-015)) · **Durum:** Ürün sahibi onayı bekliyor. Faz 8'e geçilmedi.
+> **Date:** 2026-12-06 · **Scope:** P7-01 – P7-10 ([plan](PHASE_7_IMPLEMENTATION_PLAN.md), [ADR-043](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-043), [ADR-015](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-015)) · **Status:** Awaiting product owner approval. Phase 8 not started.
 
-## 1. Özet
+## 1. Summary
 
-Faz 7 kapsamının tamamı uygulandı ve test edildi.
+The entire Phase 7 scope was implemented and tested.
 
-- **Branch koruma kuralları (ADR-043 §1–5):** Repo başına en çok 50 kural; desen branch adı veya `*` (`/` hariç) ve `**` (her şey). Bir branch'e uyan kurallar birleşir, her ayarın en sıkı değeri geçerli. Kural API'si ve ayarlar sayfası (MAINTAINER ve üstü), audit eski/yeni değerlerle. Branch listesinde "korumalı" etiketi.
-- **Uygulama (ADR-015 kabul edildi):** Aynı karar fonksiyonları üç yerde: pre-receive (HTTPS ve SSH; force tespiti quarantine ortamında), branch API'si (oluşturma/silme) ve web merge'i. Doğrudan push (PR zorunluysa), force push, silme ve rolü yetmeyen push reddediliyor, mesajla ve `git.push.rejected` audit'iyle. Atlatma yok: repo sahibi ve ADMIN dahil.
-- **Review'lar (ADR-043 §6–8):** Yorum, onay, değişiklik isteme; onay ve değişiklik isteme `review.approve` ister, yazar veremez; review görülen head'e (`expectedHeadOid`) bağlı. Her reviewer'ın etkili kararı son onayı, değişiklik isteği veya düşürmesi. Kural istiyorsa kaynak push'u eski onayları platform adına düşürür (değişiklik istekleri kalır). `repository.settings` gerekçeyle review düşürebilir. Zorunlu reviewer: işaretlemek DEVELOPER, kaldırmak MAINTAINER.
-- **Satır yorumları (ADR-043 §10–11):** Yalnızca güncel diff'te görünen satıra; commit, taban, yol, taraf ve satırla saklanıyor, 4 satırlık diff parçasıyla. Konum her okumada `git diff -U0` ile hesaplanıyor: değişmeyen satır kayıyor, değişen satır "eski" (outdated). Konuşmalar: yanıt, çözümleme, düzenleme, yumuşak silme.
-- **Merge koşulları (ADR-043 §9):** Merge kilidi içinde: merge rolü, gerekli onay sayısı (yalnızca hâlâ erişimi olan, yazar olmayan kullanıcılar; kural istiyorsa yalnızca güncel head'deki onaylar), engelleyen değişiklik isteği yok, zorunlu reviewer'lar onaylamış. Değilse `409 merge_blocked` + nedenler veya `403 merge_role_required`. PR detayında gereksinimler listeleniyor.
-- **Web:** Ayarlarda kural yönetimi; Değişen dosyalar'da satır "+" düğmesi, tarayıcıda bekleyen yorumlar ve "İncelemeyi tamamla"; Sohbet'te review kartları ve konuşmalar; reviewer listesinde karar ve "zorunlu"; merge kutusunda gereksinimler.
-- **Bildirimler:** `pull_request.approved`, `pull_request.changes_requested`, `pull_request.reviewed` (yazar ve reviewer'lara; eylemi yapana değil); konuşma yanıtları `pull_request.commented`.
+- **Branch protection rules (ADR-043 §1–5):** At most 50 rules per repository; the pattern is a branch name or uses `*` (except `/`) and `**` (everything). The rules that match a branch are combined, and the strictest value of each setting applies. Rule API and settings page (MAINTAINER and above), audit with old/new values. A "protected" label in the branch list.
+- **Enforcement (ADR-015 accepted):** The same decision functions in three places: pre-receive (HTTPS and SSH; force detection in the quarantine environment), the branch API (creation/deletion) and the web merge. A direct push (if a PR is required), a force push, a deletion and a push by an insufficient role are rejected, with a message and a `git.push.rejected` audit entry. No bypass: including the repository owner and ADMIN.
+- **Reviews (ADR-043 §6–8):** Comment, approve, request changes; approve and request changes need `review.approve`, the author cannot give them; a review is tied to the head that was seen (`expectedHeadOid`). Each reviewer's effective decision is their last approval, change request or dismissal. If the rule requires it, a source push dismisses stale approvals on behalf of the platform (change requests remain). `repository.settings` can dismiss a review with a justification. Required reviewer: marking needs DEVELOPER, removing needs MAINTAINER.
+- **Line comments (ADR-043 §10–11):** Only on a line visible in the current diff; stored with commit, base, path, side and line, together with a 4-line diff hunk. The position is computed on every read with `git diff -U0`: an unchanged line shifts, a changed line becomes "outdated". Conversations: reply, resolution, editing, soft delete.
+- **Merge conditions (ADR-043 §9):** Inside the merge lock: merge role, required number of approvals (only users who still have access and are not the author; if the rule requires it, only approvals on the current head), no blocking change request, required reviewers have approved. Otherwise `409 merge_blocked` + reasons or `403 merge_role_required`. The requirements are listed in the PR detail.
+- **Web:** Rule management in the settings; in Files changed, a line "+" button, pending comments in the browser and "Finish your review"; review cards and conversations in Conversation; decision and "required" in the reviewer list; requirements in the merge box.
+- **Notifications:** `pull_request.approved`, `pull_request.changes_requested`, `pull_request.reviewed` (to the author and reviewers; not to the person performing the action); conversation replies `pull_request.commented`.
 
-Tek migration: `20261206153627_phase7_review_protection` (`pnpm db:drift`: "No difference detected"). Yeni npm bağımlılığı yok.
+A single migration: `20261206153627_phase7_review_protection` (`pnpm db:drift`: "No difference detected"). No new npm dependency.
 
-| Paket | Test | Sonuç |
+| Package | Tests | Result |
 |---|---|---|
-| `scripts` (yasak API denetleyicisi) | 6 | ✅ 6/6 |
+| `scripts` (forbidden API checker) | 6 | ✅ 6/6 |
 | `apps/git-ssh` | 24 | ✅ 24/24 |
-| `packages/shared` (Faz 7: +49) | 145 | ✅ 145/145 |
-| `apps/api` unit (Faz 7: +19) | 359 | ✅ 359/359 |
-| `apps/api` e2e (gerçek PostgreSQL, gerçek `git`; Faz 7: +62) | 446 | ✅ 446/446 |
-| `apps/web` (Faz 7: +13) | 217 | ✅ 217/217 |
-| Tarayıcı duman testi (`apps/web/scripts/ui-smoke.mjs`, Chrome, production build) | 24 adım | ✅ (bkz. §4) |
-| Docker yığını (`docker compose --profile full`, nginx ve gerçek `sshd`) | 34 adım | ✅ (bkz. §5) |
+| `packages/shared` (Phase 7: +49) | 145 | ✅ 145/145 |
+| `apps/api` unit (Phase 7: +19) | 359 | ✅ 359/359 |
+| `apps/api` e2e (real PostgreSQL, real `git`; Phase 7: +62) | 446 | ✅ 446/446 |
+| `apps/web` (Phase 7: +13) | 217 | ✅ 217/217 |
+| Browser smoke test (`apps/web/scripts/ui-smoke.mjs`, Chrome, production build) | 24 steps | ✅ (see §4) |
+| Docker stack (`docker compose --profile full`, nginx and real `sshd`) | 34 steps | ✅ (see §5) |
 
-`pnpm lint` (yasak API kontrolü dahil), `pnpm typecheck`, `pnpm db:drift` ve `pnpm build` temiz.
+`pnpm lint` (including the forbidden API check), `pnpm typecheck`, `pnpm db:drift` and `pnpm build` are clean.
 
 ```bash
 pnpm db:up && pnpm db:migrate
 pnpm lint && pnpm test && pnpm test:e2e && pnpm build
 ```
 
-## 2. Tamamlanma kriterleri (G1–G10) ve testler
+## 2. Completion criteria (G1–G10) and tests
 
-Yeni e2e dosyaları `apps/api/test/` altında: `schema-phase7` (26), `branch-protection` (14, gerçek HTTPS push), `pull-reviews` (21, gerçek HTTPS push), `git-ssh` içinde "branch protection over SSH" (1). Unit: `@tayyar/shared` `protection.spec` (desen, birleştirme, ret nedenleri), `review-position.spec` (7).
+New e2e files are under `apps/api/test/`: `schema-phase7` (26), `branch-protection` (14, real HTTPS push), `pull-reviews` (21, real HTTPS push), "branch protection over SSH" in `git-ssh` (1). Unit: `@tayyar/shared` `protection.spec` (pattern, combining, rejection reasons), `review-position.spec` (7).
 
-| # | Kriter | Kanıt | Sonuç |
+| # | Criterion | Evidence | Result |
 |---|---|---|---|
-| G1 | Koruma kuralları | `branch-protection`: oluştur/değiştir/sil yalnızca MAINTAINER ve üstü (DEVELOPER `403`, ADMIN override yok, gerekçeli istek de `403`), arşivli repo `403`; geçersiz desen `400`, aynı desen `409 pattern_exists`, 51. kural `422 too_many_rules`; audit eski ve yeni değerlerle; liste uyan branch sayısıyla. `protection.spec`: `*`/`**` eşleme, geçersiz desenler, birden çok kuralın en sıkı değerle birleşmesi. `schema-phase7`: desen uzunluğu, onay 0–10, rol CHECK'leri | ✅ |
-| G2 | Git ile atlatma | `branch-protection` (gerçek HTTPS `git push`): varsayılan kuralla doğrudan push, force push ve silme OWNER için de reddediliyor, mesaj ref ve nedenle, `git.push.rejected` audit'i neden `branch_protection`; PR zorunlu değilken push rolü belirliyor, force push `allowForcePush` istiyor; korumasız branch'ler etkilenmiyor; kural silinince push geçiyor; tek ref reddedilirse push'un tamamı reddediliyor. `git-ssh` e2e: aynı kurallar `tayyar-serve` üzerinden. Docker yığını: gerçek `sshd` ile doğrudan push, geçmişi yeniden yazan force push, silme ve DEVELOPER push'u reddedildi | ✅ |
-| G3 | Web ve API ile atlatma | `branch-protection`: branch API'siyle korumalı branch silme ve rolü yetmeyen oluşturma `403 branch_protected` + `reason` + `patterns`. `pull-reviews` › merge koşulları: onaysız merge OWNER için de `409 merge_blocked` (`approvals_required`); değişiklik isteği `changes_requested`; `merge_min_role` altında `403 merge_role_required` ve detayda `canMerge: false` | ✅ |
-| G4 | Review'lar | `pull-reviews`: yazar onay veremez `403 cannot_review_own` (yorum yapabilir), REPORTER onay veremez ama yorum review'u yapabilir, yabancı `404`; eski head `409 head_changed`; boş yorum ve boş değişiklik isteği `400`; kapalı PR `409`; etkili karar son review (onay → değişiklik isteği → yorum: karar değişiklik isteği); `viewer.canReview/canApprove/canManageReviews` role göre; erişimi kalkan kullanıcının onayı sayılmıyor | ✅ |
-| G5 | Eski onaylar | `pull-reviews`: kural açıkken kaynak push'u onayı düşürüyor (`review_dismissed`, aktör yok, neden `stale`), değişiklik isteği kalıyor; merge `approvals_required`, yeni head onaylanınca açılıyor; kural kapalıyken onay commit'inde kalıyor ve sayılıyor; onaydan sonra push, sonra kural açılırsa eski head'deki onay merge'te sayılmıyor. Gerekçeyle düşürme (`repository.settings`), geçersiz/üst üste düşürme `409 review_not_dismissable`, audit | ✅ |
-| G6 | Zorunlu reviewer | `pull-reviews`: işaretlemek `pull_request.create`; zorunluyu çıkarmak veya işareti kaldırmak `repository.settings` istiyor (`403 required_reviewer_change`), audit `notRequired`; zorunlu reviewer onaylamadan merge `409` (`required_reviewers`), başkasının onayı yerine geçmiyor, kural yokken de geçerli | ✅ |
-| G7 | Satır yorumları | `pull-reviews`: diff'te olmayan satır `422 line_not_in_diff` + `index`, olmayan dosya `422`; `diff_hunk` doğru 4 satır; gerçek push sonrası üstte iki satır eklenince konum 5 → 7 ve 9 → 11, yorumlanan satır değişince `outdated`; yanıt (kapalı PR'da da), çözümleme (başka REPORTER `403`; konuşma yazarı, PR yazarı, DEVELOPER), düzenleme yalnızca yazar, silme yazar veya `repository.settings` (yumuşak, audit), silinmiş köke yanıt `409`; PR başına 1 000 yorum (`422 too_many_comments`). `review-position.spec`: hunk eşleme, `-U0` aralıkları, eski/yeni taraf | ✅ |
-| G8 | Bildirim ve zaman çizelgesi | `pull-reviews`: onay ve değişiklik isteği yazara ve diğer reviewer'lara, eylemi yapana yok; konuşma yanıtı kök yazarına `pull_request.commented`; audit kararı ve yorum sayısını yazıyor, metni yazmıyor. Zaman çizelgesinde review öğeleri başlattıkları konuşmalarla; yalnızca yanıt içeren review'lar ayrı öğe değil; düşürmeler olay olarak. Docker yığını: `opened, review:changes_requested, pushed, review:approved, merged` | ✅ |
-| G9 | Web | `branch-protection.test.tsx` (5), `history.test.tsx` (+1), `pulls.test.tsx` (+7): kural listesi, oluşturma (varsayılanlar), düzenleme, silme, salt okunur görünüm; "korumalı" etiketi ve Türkçe ret mesajı; satır "+", bekleyen yorumlar, tek istekte review (görülen head), yazara onay kapalı, `line_not_in_diff` hangi yorum olduğunu söylüyor; review kartları, düşürme, yanıt, çözümleme; reviewer kararları ve zorunlu işaretleri (PUT işaretleri koruyor); merge kutusunda gereksinimler ve merge rolü. XSS: kural deseni, dosya yolu, satır yorumu, review özeti ve diff parçası yalnızca metin veya sanitize Markdown. Tarayıcı duman testi: 0 CSP ihlali | ✅ |
-| G10 | Mevcut testler | Faz 1–6 testlerinin tamamı geçiyor; `BranchProtectionController` ve yeni PR rotaları route kapsama testinde; CI yeşil (bkz. §7) | ✅ |
+| G1 | Protection rules | `branch-protection`: create/change/delete only for MAINTAINER and above (DEVELOPER `403`, no ADMIN override, a request with a reason is also `403`), archived repository `403`; invalid pattern `400`, same pattern `409 pattern_exists`, 51st rule `422 too_many_rules`; audit with old and new values; list with the number of matching branches. `protection.spec`: `*`/`**` matching, invalid patterns, combining multiple rules with the strictest value. `schema-phase7`: pattern length, approvals 0–10, role CHECKs | ✅ |
+| G2 | Bypass via Git | `branch-protection` (real HTTPS `git push`): with the default rule, a direct push, force push and deletion are rejected for OWNER too, the message carries the ref and reason, `git.push.rejected` audit entry with reason `branch_protection`; when a PR is not required the push role decides, a force push needs `allowForcePush`; unprotected branches are not affected; once the rule is deleted the push goes through; if a single ref is rejected the whole push is rejected. `git-ssh` e2e: the same rules through `tayyar-serve`. Docker stack: with the real `sshd`, a direct push, a history-rewriting force push, a deletion and a DEVELOPER push were rejected | ✅ |
+| G3 | Bypass via web and API | `branch-protection`: deleting a protected branch and creation by an insufficient role through the branch API `403 branch_protected` + `reason` + `patterns`. `pull-reviews` › merge conditions: a merge without approval is `409 merge_blocked` (`approvals_required`) for OWNER too; a change request `changes_requested`; below `merge_min_role` `403 merge_role_required` and `canMerge: false` in the detail | ✅ |
+| G4 | Reviews | `pull-reviews`: the author cannot approve `403 cannot_review_own` (can comment), REPORTER cannot approve but can submit a comment review, stranger `404`; old head `409 head_changed`; empty comment and empty change request `400`; closed PR `409`; the effective decision is the last review (approval → change request → comment: the decision is change request); `viewer.canReview/canApprove/canManageReviews` by role; the approval of a user who lost access does not count | ✅ |
+| G5 | Stale approvals | `pull-reviews`: with the rule on, a source push dismisses the approval (`review_dismissed`, no actor, reason `stale`), a change request remains; merge `approvals_required`, unblocked once the new head is approved; with the rule off the approval stays on its commit and counts; if there is a push after the approval and then the rule is turned on, the approval on the old head does not count at merge. Dismissal with a justification (`repository.settings`), invalid/repeated dismissal `409 review_not_dismissable`, audit | ✅ |
+| G6 | Required reviewer | `pull-reviews`: marking needs `pull_request.create`; removing a required reviewer or unmarking needs `repository.settings` (`403 required_reviewer_change`), audit `notRequired`; merge without the required reviewer's approval `409` (`required_reviewers`), another user's approval does not replace it, applies even without a rule | ✅ |
+| G7 | Line comments | `pull-reviews`: a line not in the diff `422 line_not_in_diff` + `index`, a non-existent file `422`; `diff_hunk` is the correct 4 lines; after a real push adding two lines above, the position goes 5 → 7 and 9 → 11, and when the commented line changes it becomes `outdated`; reply (also on a closed PR), resolution (another REPORTER `403`; conversation author, PR author, DEVELOPER), editing only by the author, deletion by the author or `repository.settings` (soft, audit), reply to a deleted root `409`; 1 000 comments per PR (`422 too_many_comments`). `review-position.spec`: hunk mapping, `-U0` ranges, old/new side | ✅ |
+| G8 | Notifications and timeline | `pull-reviews`: approval and change request go to the author and the other reviewers, none to the person performing the action; a conversation reply goes to the root author as `pull_request.commented`; the audit writes the decision and the comment count, not the text. In the timeline, review items with the conversations they started; reviews that contain only replies are not separate items; dismissals as events. Docker stack: `opened, review:changes_requested, pushed, review:approved, merged` | ✅ |
+| G9 | Web | `branch-protection.test.tsx` (5), `history.test.tsx` (+1), `pulls.test.tsx` (+7): rule list, creation (defaults), editing, deletion, read-only view; the "protected" label and the Turkish rejection message; line "+", pending comments, review in a single request (seen head), approval disabled for the author, `line_not_in_diff` says which comment it is; review cards, dismissal, reply, resolution; reviewer decisions and required markers (PUT preserves the markers); requirements and merge role in the merge box. XSS: rule pattern, file path, line comment, review summary and diff hunk only as text or sanitized Markdown. Browser smoke test: 0 CSP violations | ✅ |
+| G10 | Existing tests | All Phase 1–6 tests pass; `BranchProtectionController` and the new PR routes are in the route coverage test; CI green (see §7) | ✅ |
 
-## 3. Mutasyon kontrolleri
+## 3. Mutation checks
 
-Kritik kontroller bilerek bozuldu, ilgili e2e dosyası çalıştırıldı, kod geri alındı (geçici betikle; betik commit'lenmedi, geri alındıktan sonra `src` birebir aynı):
+Critical checks were broken on purpose, the related e2e file was run, and the code was reverted (with a temporary script; the script was not committed, and after the revert `src` is byte-for-byte identical):
 
-| # | Bozulan kontrol | Yakalayan test |
+| # | Broken check | Catching test |
 |---|---|---|
-| M1 | Yazar kendi PR'ını onaylayabiliyor | `pull-reviews` › kim onaylayabilir |
-| M2 | Force push "ilerletme" sayılıyor | `branch-protection` › varsayılanlar; push rolü ve `allowForcePush` |
-| M3 | Merge eski head'deki onayları sayıyor | `pull-reviews` › kural sonradan açılınca eski onay sayılmıyor |
-| M4 | Merge zorunlu reviewer'lara bakmıyor | `pull-reviews` › zorunlu reviewer'lar onaylamalı |
-| M5 | Erişimi kalkan kullanıcının onayı sayılıyor | `pull-reviews` › erişimi kalkan onaylayan |
-| M6 | Push eski onayları düşürmüyor | `pull-reviews` › push onayları düşürür |
-| M7 | Herkes zorunluluğu kaldırabiliyor | `pull-reviews` › zorunlu reviewer yetkileri |
-| M8 | Diff dışı satıra yorum kabul ediliyor | `pull-reviews` › yalnızca diff'teki satırlar |
-| M9 | Merge rolü kontrol edilmiyor | `pull-reviews` › `mergeMinRole` |
+| M1 | The author can approve their own PR | `pull-reviews` › who can approve |
+| M2 | A force push counts as "advance" | `branch-protection` › defaults; push role and `allowForcePush` |
+| M3 | Merge counts approvals on the old head | `pull-reviews` › an old approval does not count when the rule is turned on later |
+| M4 | Merge ignores required reviewers | `pull-reviews` › required reviewers must approve |
+| M5 | The approval of a user who lost access counts | `pull-reviews` › approver who lost access |
+| M6 | A push does not dismiss stale approvals | `pull-reviews` › a push dismisses approvals |
+| M7 | Anyone can remove the requirement | `pull-reviews` › required reviewer permissions |
+| M8 | A comment on a line outside the diff is accepted | `pull-reviews` › only lines in the diff |
+| M9 | The merge role is not checked | `pull-reviews` › `mergeMinRole` |
 
-9/9 yakalandı. M3 ilk denemede yakalanmayacaktı (push zaten onayı düşürüyordu); eksik senaryo (onay → push → kural açılır → merge) bu yüzden test olarak eklendi.
+9/9 caught. M3 would not have been caught on the first attempt (the push already dismissed the approval); that is why the missing scenario (approval → push → rule turned on → merge) was added as a test.
 
-## 4. Tarayıcı duman testi (P7-10)
+## 4. Browser smoke test (P7-10)
 
-`apps/web/scripts/ui-smoke.mjs`, Chrome (headless), production build (`next start`), gerçek nonce CSP. Faz 2–6 adımlarına ek olarak:
+`apps/web/scripts/ui-smoke.mjs`, Chrome (headless), production build (`next start`), real nonce CSP. In addition to the Phase 2–6 steps:
 
-1. ADMIN (proje sahibi) repo ayarlarında `main` için kural ekliyor (varsayılanlar); branch listesinde `main` "korumalı", `feature/smoke` değil; gerçek `git push` ile `main`'e doğrudan push kuralın mesajıyla reddediliyor.
-2. PR açılıyor; merge kutusunda "0/1 onay", merge formu yok. Yazar Değişen dosyalar'da satır "+" ile yorum yazıyor (XSS yükü ve Markdown), "İncelemeyi tamamla"da Onayla seçeneği kapalı, yorum review'u gönderiliyor; konuşma satırın altında, yük metin olarak, Markdown işlenmiş; Sohbet'te review kartı konuşmasıyla.
-3. Reviewer (DEVELOPER) bildirimden PR'ı açıyor: merge formu yok; konuşmaya yanıt yazıyor; Değişen dosyalar'dan onaylıyor; Sohbet'te onay kartı, reviewer listesinde onay simgesi, merge kutusunda "1/1 onay" ve merge formu; merge ediyor, kaynak branch'i siliyor.
+1. ADMIN (project owner) adds a rule for `main` in the repository settings (defaults); in the branch list `main` is "protected", `feature/smoke` is not; a direct push to `main` with real `git push` is rejected with the rule's message.
+2. A PR is opened; the merge box shows "0/1 approvals", no merge form. The author writes a comment with the line "+" in Files changed (XSS payload and Markdown); in "Finish your review" the Approve option is disabled, a comment review is submitted; the conversation is under the line, the payload as text, Markdown rendered; in Conversation the review card with its conversation.
+3. The reviewer (DEVELOPER) opens the PR from the notification: no merge form; writes a reply in the conversation; approves from Files changed; in Conversation the approval card, an approval icon in the reviewer list, "1/1 approvals" and the merge form in the merge box; merges and deletes the source branch.
 
-Sonuç: 24 adımın hepsi geçti, **0 CSP ihlali, 0 beklenmeyen konsol hatası**. `UI_SMOKE_SHOTS` ile kural ayarları, Değişen dosyalar (konuşmayla) ve onaylanmış PR sayfasının tam sayfa açık/koyu ekran görüntüleri alındı ve gözle kontrol edildi. Bu kontrolde PR yazarının kendi yorum review'u yüzünden reviewer listesinde çıktığı görüldü; düzeltildi (yazar listede yer almaz, e2e testi eklendi).
+Result: all 24 steps passed, **0 CSP violations, 0 unexpected console errors**. With `UI_SMOKE_SHOTS`, full-page light/dark screenshots of the rule settings, Files changed (with the conversation) and the approved PR page were taken and checked by eye. During this check it was seen that the PR author appeared in the reviewer list because of their own comment review; this was fixed (the author is not listed, an e2e test was added).
 
-Duman testi kullanıcıları ve geçici ADMIN'ler test sonunda askıya alındı; test API'si (3021) ve web (3020) süreçleri PID ile durduruldu. Geliştirme sunucularına dokunulmadı.
+The smoke test users and temporary ADMINs were suspended at the end of the test; the test API (3021) and web (3020) processes were stopped by PID. The development servers were not touched.
 
-## 5. Docker yığını (P7-10)
+## 5. Docker stack (P7-10)
 
-`pnpm stack:up` (`docker compose --profile full`, dev override ile `127.0.0.1:8080` ve `127.0.0.1:2222`), gerçek `git` ve `ssh` istemcisi, iki geçici USER (test sonunda askıya alındı, test reposu çöpe taşındı):
+`pnpm stack:up` (`docker compose --profile full`, with the dev override, `127.0.0.1:8080` and `127.0.0.1:2222`), real `git` and `ssh` clients, two temporary USERs (suspended at the end of the test, the test repository moved to the trash):
 
-| Kontrol | Sonuç |
+| Check | Result |
 |---|---|
-| DEVELOPER kural oluşturamıyor (`403`); OWNER `main` (varsayılanlar) ve `release/*` (PR zorunlu değil, force push ve silme yok) kurallarını ekliyor | ✅ |
-| Gerçek `sshd`: `main`'e doğrudan push OWNER için de reddedildi ("changes must go through a pull request.") | ✅ |
-| Gerçek `sshd`: `main`'e geçmişi yeniden yazan force push reddedildi ("force push is not allowed."); `main` yerinden oynamadı | ✅ |
-| `release/1` OWNER tarafından SSH ile oluşturuldu; force push ve silme reddedildi; DEVELOPER'ın HTTPS push'u reddedildi ("pushing needs the Maintainer role."); branch API'siyle silme `403 branch_protected` | ✅ |
-| Branch listesinde `main` ve `release/1` korumalı; korumasız `feature/x` SSH ile push edildi | ✅ |
-| PR `blocked` (`requirements`); OWNER onaysız merge `409 merge_blocked`; yazar onay veremez `403` | ✅ |
-| DEVELOPER satır yorumuyla değişiklik istedi; SSH push'tan sonra konuşma 2. satırdan 3. satıra kaydı | ✅ |
-| Eski head'e onay `409 head_changed`; yeni head onaylandı; `mergeable`; OWNER squash merge etti | ✅ |
-| Zaman çizelgesi: `opened, review:changes_requested, pushed, review:approved, merged` | ✅ |
-| Ayarlar, branch'ler, PR sayfası ve Değişen dosyalar nginx üzerinden nonce CSP ile sunuluyor | ✅ |
+| DEVELOPER cannot create a rule (`403`); OWNER adds the `main` (defaults) and `release/*` (PR not required, no force push or deletion) rules | ✅ |
+| Real `sshd`: a direct push to `main` was rejected for OWNER too ("changes must go through a pull request.") | ✅ |
+| Real `sshd`: a history-rewriting force push to `main` was rejected ("force push is not allowed."); `main` did not move | ✅ |
+| `release/1` was created by OWNER over SSH; force push and deletion were rejected; DEVELOPER's HTTPS push was rejected ("pushing needs the Maintainer role."); deletion via the branch API `403 branch_protected` | ✅ |
+| `main` and `release/1` protected in the branch list; the unprotected `feature/x` was pushed over SSH | ✅ |
+| PR `blocked` (`requirements`); OWNER merge without approval `409 merge_blocked`; the author cannot approve `403` | ✅ |
+| DEVELOPER requested changes with a line comment; after an SSH push the conversation shifted from line 2 to line 3 | ✅ |
+| Approval on the old head `409 head_changed`; the new head was approved; `mergeable`; OWNER squash merged | ✅ |
+| Timeline: `opened, review:changes_requested, pushed, review:approved, merged` | ✅ |
+| Settings, branches, PR page and Files changed are served through nginx with the nonce CSP | ✅ |
 | `pnpm stack:down` | ✅ |
 
-## 6. Bilinen sınırlar
+## 6. Known limitations
 
-1. **Kural atlatma yok, acil durum anahtarı da yok.** Repo sahibi veya ADMIN bir istisna için kuralı değiştirmek veya silmek zorunda; değişiklik audit'e düşer (ADR-043 §5).
-2. **Taslak review sunucuda tutulmuyor** (ADR-043 §12). Bekleyen satır yorumları tarayıcı belleğinde; sayfa yenilenirse kaybolur.
-3. **Satır konumu her okumada hesaplanıyor.** Konuşma listesi istek başına en çok 50 farklı `git diff -U0` çalıştırır; çok sayıda farklı commit'e yazılmış yorum olan büyük PR'larda sayfa yavaşlayabilir. Önbellek yok.
-4. **Satır yorumu yalnızca değişen dosyaların diff'inde görünen satırlara** yapılabilir (bağlam satırları dahil, dosyanın geri kalanı hariç). Çok satırlı seçim ve öneri (suggestion) yok.
-5. **Yeniden adlandırılan veya silinen dosyadaki konuşmalar "eski" olur;** yeni yola taşınmaz.
-6. **Eski onayların düşmesi hedefe uyan kurala bağlı.** Kural yoksa onay commit'inde kalır ve sayılır; kural sonradan açılırsa merge yalnızca güncel head'deki onayları sayar (push'ta düşürülmemiş olsa da).
-7. **Force push mesajı:** PR zorunlu bir branch'e fast-forward olan push "changes must go through a pull request", geçmişi yeniden yazan push "force push is not allowed" mesajı alır; ikisi de reddedilir.
-8. **Review düşürme gerekçesi `message` alanında** (izin guard'ı `reason` alanını yönetici override gerekçesi olarak okuduğu için; plan güncellendi).
-9. **CODEOWNERS, durum kontrolleri (CI) ve imzalı commit zorunluluğu yok** (Faz 7 kapsamı dışında).
-10. **Tarayıcı duman testi ve Docker yığını doğrulaması CI'da çalışmaz** (Chrome ve çalışan yığın gerekir); elle çalıştırıldı.
-11. **Test altyapısında bir takılma bulundu ve sınırlandı.** Son doğrulamada API unit testleri, fixture repo'yu kuran `gitSync` yardımcısında (`spawnSync` + `input`, `git hash-object --stdin`) 25 dakika asılı kaldı: git süreci stdin'de EOF bekliyordu. Ürün kodu bu yolu kullanmıyor (`GitRunner` zaman aşımlı ve asenkron). Yardımcıya 30 sn zaman aşımı ve tek seferlik yeniden deneme eklendi; tekrar olursa test asılı kalmaz, açık bir hatayla düşer. Aynı çalıştırmada makine yüklüyken `ssh-keygen` RSA 3072 testi 5 sn sınırını bir kez aştı; yük yokken tekrar çalıştırmada bütün unit testler geçti.
+1. **No rule bypass, and no emergency switch either.** For an exception, the repository owner or ADMIN has to change or delete the rule; the change is audited (ADR-043 §5).
+2. **Draft reviews are not kept on the server** (ADR-043 §12). Pending line comments are in browser memory; they are lost if the page is reloaded.
+3. **The line position is computed on every read.** The conversation list runs at most 50 different `git diff -U0` per request; on large PRs with comments written on many different commits the page may slow down. No cache.
+4. **Line comments can only be made on lines visible in the diff of changed files** (including context lines, excluding the rest of the file). No multi-line selection and no suggestions.
+5. **Conversations on a renamed or deleted file become "outdated";** they are not moved to the new path.
+6. **Dismissal of stale approvals depends on the rule that matches the target.** Without a rule, the approval stays on its commit and counts; if the rule is turned on later, the merge counts only approvals on the current head (even if they were not dismissed on push).
+7. **Force push message:** a fast-forward push to a branch that requires a PR gets "changes must go through a pull request", a history-rewriting push gets "force push is not allowed"; both are rejected.
+8. **The review dismissal justification is in the `message` field** (because the permission guard reads the `reason` field as the administrator override justification; the plan was updated).
+9. **No CODEOWNERS, status checks (CI) or required signed commits** (outside the Phase 7 scope).
+10. **The browser smoke test and the Docker stack verification do not run in CI** (they need Chrome and a running stack); they were run manually.
+11. **A hang was found in the test infrastructure and contained.** In the final verification, the API unit tests hung for 25 minutes in the `gitSync` helper that sets up the fixture repository (`spawnSync` + `input`, `git hash-object --stdin`): the git process was waiting for EOF on stdin. Product code does not use this path (`GitRunner` is asynchronous with a timeout). A 30 s timeout and a single retry were added to the helper; if it happens again, the test does not hang but fails with a clear error. In the same run, while the machine was under load, the `ssh-keygen` RSA 3072 test exceeded its 5 s limit once; in a rerun without load all unit tests passed.
 
 ## 7. CI
 
-GitHub Actions `CI` iş akışı her commit'te çalışıyor: lint, typecheck, unit, e2e (PostgreSQL servisi, gerçek `git`), migration drift, build, Docker imajları ve imaj kontrolleri, gerçek `sshd` duman testi, gitleaks.
+The GitHub Actions `CI` workflow runs on every commit: lint, typecheck, unit, e2e (PostgreSQL service, real `git`), migration drift, build, Docker images and image checks, real `sshd` smoke test, gitleaks.
 
-Faz 7 commit'lerinden `9f6ecb5` (P7-03/04) CI'da typecheck'te kırıldı: e2e testindeki bir yardımcı `string | null` döndürüyordu. Yerelde yalnızca `src` tsconfig'i çalıştırılmıştı; testleri de kapsayan kök `pnpm typecheck` her commit'ten önce çalıştırılmaya başlandı. `f07089c`'de düzeltildi. `f1be393` ve `c2d0a8b` çalıştırmaları, hemen ardından gelen push'lar nedeniyle CI'ın eşzamanlılık kuralıyla iptal edildi; içerikleri sonraki çalıştırmalarda test edildi. `85b2536` (P7-08) ve `acce282` (P7-09) çalıştırmaları başarılı. Son kod commit'i `ade8acb` (P7-10) için çalıştırma 47674634925: **üç iş de başarılı** (lint/typecheck/test/build; Docker imajları ve imaj kontrolleri; gitleaks).
+Of the Phase 7 commits, `9f6ecb5` (P7-03/04) broke in CI at typecheck: a helper in an e2e test returned `string | null`. Locally only the `src` tsconfig had been run; the root `pnpm typecheck`, which also covers the tests, is now run before every commit. Fixed in `f07089c`. The `f1be393` and `c2d0a8b` runs were cancelled by CI's concurrency rule because of the pushes that followed right after; their content was tested in later runs. The `85b2536` (P7-08) and `acce282` (P7-09) runs succeeded. Run 47674634925 for the last code commit `ade8acb` (P7-10): **all three jobs succeeded** (lint/typecheck/test/build; Docker images and image checks; gitleaks).

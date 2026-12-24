@@ -5,7 +5,7 @@ import { RepositoriesModule } from '../repositories/repositories.module.js';
 import { DeployConnectController, DeployTargetsController } from './deploy.controller.js';
 import { DeployService } from './deploy.service.js';
 
-/** "Sunucu bağla" (ADR-082): deploy targets, their one-time install codes and tokens. */
+/** "Connect a server" (ADR-082): deploy targets, their one-time install codes and tokens. */
 @Module({
   imports: [RbacModule, GitModule, RepositoriesModule],
   controllers: [DeployTargetsController, DeployConnectController],

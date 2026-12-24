@@ -268,11 +268,12 @@ describe("ChecksBox (P12-11)", () => {
       });
       const onChange = vi.fn();
       render(<ChecksBox fullName="ayse/demo" sha={A} onChange={onChange} />);
-      await screen.findByText(/Kontroller sürüyor/);
+      // generous waits: under a full parallel run the first render and the refetch can take over a second
+      await screen.findByText(/Kontroller sürüyor/, undefined, { timeout: 5000 });
       expect(onChange).not.toHaveBeenCalled();
       state = "failure";
       await vi.advanceTimersByTimeAsync(5000);
-      await screen.findByText(/Bazı kontroller başarısız/);
+      await screen.findByText(/Bazı kontroller başarısız/, undefined, { timeout: 5000 });
       expect(onChange).toHaveBeenCalledTimes(1);
     } finally {
       vi.useRealTimers();

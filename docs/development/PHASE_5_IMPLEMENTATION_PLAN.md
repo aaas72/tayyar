@@ -1,109 +1,109 @@
-# Faz 5: Git Engine Uygulama Planı
+# Phase 5: Git Engine Implementation Plan
 
-> **Durum:** Onaylandı, uygulanıyor · **Tarih:** 2026-12-06 · **Onay:** ürün sahibi (Faz 4 onayı, "GitHub benzeri bir sistem")
-> İlgili: [GIT_ENGINE_DESIGN §4, §8, §9](../architecture/GIT_ENGINE_DESIGN.md) · [SECURITY_ARCHITECTURE §5.4, §8](../architecture/SECURITY_ARCHITECTURE.md) · [SYSTEM_ARCHITECTURE §7.2–7.3](../architecture/SYSTEM_ARCHITECTURE.md) · [ADR-012](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-012) · [ADR-013](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-013) · [ADR-027](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-027) · [ADR-032](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-032) · [ADR-040](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-040) · [DEVELOPMENT_ROADMAP](DEVELOPMENT_ROADMAP.md#faz-5-git-engine) · [PROJECT_STATUS](../PROJECT_STATUS.md)
+> **Status:** Approved, in progress · **Date:** 2026-12-06 · **Approval:** product owner (Phase 4 approval, "a GitHub-like system")
+> Related: [GIT_ENGINE_DESIGN §4, §8, §9](../architecture/GIT_ENGINE_DESIGN.md) · [SECURITY_ARCHITECTURE §5.4, §8](../architecture/SECURITY_ARCHITECTURE.md) · [SYSTEM_ARCHITECTURE §7.2–7.3](../architecture/SYSTEM_ARCHITECTURE.md) · [ADR-012](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-012) · [ADR-013](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-013) · [ADR-027](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-027) · [ADR-032](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-032) · [ADR-040](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-040) · [DEVELOPMENT_ROADMAP](DEVELOPMENT_ROADMAP.md#phase-5-git-engine) · [PROJECT_STATUS](../PROJECT_STATUS.md)
 
-Faz 5, repolara gerçek `git` istemcisiyle HTTPS ve SSH üzerinden erişimi (clone, fetch, push), push kontrollerini (hook'lar), SSH key yönetimini, branch işlemlerini, commit geçmişini, diff'i ve karşılaştırmayı getirir. Git protokolünü `git` konuşur; platform kimliği, yetkiyi, hook'ları ve audit'i sağlar. Pull request Faz 6'da, branch koruma Faz 7'dedir.
+Phase 5 brings access to repositories with the real `git` client over HTTPS and SSH (clone, fetch, push), push checks (hooks), SSH key management, branch operations, commit history, diff and comparison. `git` speaks the Git protocol; the platform provides identity, authorization, hooks and audit. Pull requests are in Phase 6, branch protection in Phase 7.
 
-## 1. Kararlar
+## 1. Decisions
 
-Tümü [ADR-040](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-040)'ta gerekçesiyle:
+All are in [ADR-040](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-040) with their reasoning:
 
-| # | Karar |
+| # | Decision |
 |---|---|
-| 1 | HTTPS ve SSH birlikte; SSH host portu `2222` |
-| 2 | `sshd` root olmadan (`git`, UID 10001) container içi `2222`'de; key sorgusu ve SSH yetkilendirme tek paylaşılan secret (`GIT_SSH_INTERNAL_TOKEN`) |
-| 3 | HTTPS: Basic `kullanıcı:PAT`, yeni scope'lar `repository:read` / `repository:write`; hesap parolası Git'te geçmez |
-| 4 | Kimlik yok → `401`; repo yok/gizli → `404`; izin/scope yok, arşivli → `403`; `POST`'ta Git `Content-Type` zorunlu |
-| 5 | İç API ayrı Nest örneği ve listener (`127.0.0.1:3101`, container'da yalnızca `gitint`) |
-| 6 | Hook token'ı HMAC, süreç başına rastgele anahtar, 60 dk |
-| 7 | Hook'lar süreç başlatmaz; force tespiti API'de, doğrulanmış quarantine yoluyla; `receive-pack` her zaman `-c core.hooksPath=<platform>` |
-| 8 | pre-receive: yalnızca `refs/heads/*`, `refs/tags/*`; tag için `tag.create`; varsayılan branch silinemez; arşiv, yazma dondurma, disk eşiği; fail closed |
-| 9 | post-receive: `git.push` audit, `pushed_at`, `is_empty`, varsayılan branch yoksa otomatik seçim |
-| 10 | Yazma dondurma: `<GIT_STORAGE_ROOT>/write-freeze` dosyası; disk eşiği `GIT_MIN_FREE_BYTES` |
-| 11 | Branch API: listele, oluştur, sil (CAS), varsayılan branch değiştir |
-| 12 | Geçmiş, commit detayı, karşılaştırma; diff limitleri 300 dosya / 5 000 satır / 2 MiB |
-| 13 | Clone adresleri: HTTPS `APP_ORIGINS[0]`, SSH `GIT_SSH_URL` (boşsa gösterilmez) |
-| 14 | Q3 açık: push ≤ 2 GiB, transport hareketsizlik 10 dk, 8 eşzamanlı transport |
+| 1 | HTTPS and SSH together; SSH host port `2222` |
+| 2 | `sshd` without root (`git`, UID 10001) on `2222` inside the container; key lookup and SSH authorization use a single shared secret (`GIT_SSH_INTERNAL_TOKEN`) |
+| 3 | HTTPS: Basic `username:PAT`, new scopes `repository:read` / `repository:write`; the account password is not accepted for Git |
+| 4 | No identity → `401`; repository missing/hidden → `404`; no permission/scope, archived → `403`; Git `Content-Type` required on `POST` |
+| 5 | The internal API is a separate Nest instance and listener (`127.0.0.1:3101`, only `gitint` in the container) |
+| 6 | Hook token is an HMAC, random key per process, 60 min |
+| 7 | Hooks do not start processes; force detection in the API, via a verified quarantine path; `receive-pack` always with `-c core.hooksPath=<platform>` |
+| 8 | pre-receive: only `refs/heads/*`, `refs/tags/*`; `tag.create` for tags; the default branch cannot be deleted; archive, write freeze, disk threshold; fail closed |
+| 9 | post-receive: `git.push` audit, `pushed_at`, `is_empty`, automatic selection if there is no default branch |
+| 10 | Write freeze: the `<GIT_STORAGE_ROOT>/write-freeze` file; disk threshold `GIT_MIN_FREE_BYTES` |
+| 11 | Branch API: list, create, delete (CAS), change the default branch |
+| 12 | History, commit detail, comparison; diff limits 300 files / 5 000 lines / 2 MiB |
+| 13 | Clone URLs: HTTPS `APP_ORIGINS[0]`, SSH `GIT_SSH_URL` (not shown if empty) |
+| 14 | Q3 open: push ≤ 2 GiB, transport inactivity 10 min, 8 concurrent transports |
 
-## 2. Akışlar
+## 2. Flows
 
-**HTTPS (ADR-012, ADR-032):** İstemci `/<ns>/<repo>.git/info/refs?service=…`, `/git-upload-pack`, `/git-receive-pack` çağırır. Nginx (geliştirmede Next.js) yalnızca bu üç deseni API'nin global `/api` öneki dışındaki `/git/<ns>/<repo>.git/…` rotalarına eşler, gövdeyi tamponlamaz. API Basic kimliği doğrular, repoyu çözer, `AccessPolicy` ile karar verir ve `GitRunner.stream()` ile `upload-pack`/`receive-pack --stateless-rpc`'yi istek ve yanıt akışına bağlar. `Git-Protocol: version=2` aktarılır.
+**HTTPS (ADR-012, ADR-032):** The client calls `/<ns>/<repo>.git/info/refs?service=…`, `/git-upload-pack`, `/git-receive-pack`. Nginx (Next.js in development) maps only these three patterns to the `/git/<ns>/<repo>.git/…` routes outside the API's global `/api` prefix, and does not buffer the body. The API authenticates the Basic credentials, resolves the repository, decides with `AccessPolicy`, and connects `upload-pack`/`receive-pack --stateless-rpc` to the request and response streams with `GitRunner.stream()`. `Git-Protocol: version=2` is passed through.
 
-**SSH (ADR-013, ADR-040 §2):** `sshd` → `AuthorizedKeysCommand tayyar-keys %f` → iç API `GET /internal/ssh/keys` → `restrict,command="tayyar-serve <keyId>"`. `tayyar-serve`, `SSH_ORIGINAL_COMMAND`'ı katı regex ile ayrıştırır, iç API `POST /internal/ssh/authorize` ile yetki, repo yolu ve hook token'ı alır, `git upload-pack`/`receive-pack`'i shell'siz ve temiz ortamla başlatır.
+**SSH (ADR-013, ADR-040 §2):** `sshd` → `AuthorizedKeysCommand tayyar-keys %f` → internal API `GET /internal/ssh/keys` → `restrict,command="tayyar-serve <keyId>"`. `tayyar-serve` parses `SSH_ORIGINAL_COMMAND` with a strict regex, gets the authorization, repository path and hook token from the internal API `POST /internal/ssh/authorize`, and starts `git upload-pack`/`receive-pack` without a shell and with a clean environment.
 
-**Push (GIT_ENGINE §9):** `receive-pack` → `pre-receive` hook'u (stdin satırları + quarantine yolu) → iç API `POST /internal/hooks/pre-receive` → izin/ret ve mesaj → `post-receive` → `POST /internal/hooks/post-receive` → audit ve repo durumu.
+**Push (GIT_ENGINE §9):** `receive-pack` → `pre-receive` hook (stdin lines + quarantine path) → internal API `POST /internal/hooks/pre-receive` → allow/deny and message → `post-receive` → `POST /internal/hooks/post-receive` → audit and repository state.
 
-## 3. API yüzeyi
+## 3. API surface
 
-| Uç | Yetki | Açıklama |
+| Endpoint | Authorization | Description |
 |---|---|---|
-| `GET /git/:ns/:repo.git/info/refs?service=git-upload-pack` | Basic PAT `repository:read` + `repository.read` | Ref ilanı |
-| `POST /git/:ns/:repo.git/git-upload-pack` | aynı | clone/fetch |
+| `GET /git/:ns/:repo.git/info/refs?service=git-upload-pack` | Basic PAT `repository:read` + `repository.read` | Ref advertisement |
+| `POST /git/:ns/:repo.git/git-upload-pack` | same | clone/fetch |
 | `GET /git/:ns/:repo.git/info/refs?service=git-receive-pack` | Basic PAT `repository:write` + `repository.push` | |
-| `POST /git/:ns/:repo.git/git-receive-pack` | aynı | push |
-| `GET /api/v1/user/ssh-keys` | session | Kendi key'leri |
-| `POST /api/v1/user/ssh-keys` | session | `{ title, key }`; tür ve uzunluk doğrulaması, global tekil parmak izi (`409`) |
+| `POST /git/:ns/:repo.git/git-receive-pack` | same | push |
+| `GET /api/v1/user/ssh-keys` | session | Own keys |
+| `POST /api/v1/user/ssh-keys` | session | `{ title, key }`; type and length validation, globally unique fingerprint (`409`) |
 | `DELETE /api/v1/user/ssh-keys/:id` | session | |
-| `GET /api/v1/repos/:ns/:repo/branches` | `repository.read` | Branch'ler + son commit, varsayılan işaretli |
+| `GET /api/v1/repos/:ns/:repo/branches` | `repository.read` | Branches + last commit, default marked |
 | `POST /api/v1/repos/:ns/:repo/branches` | `repository.push` | `{ name, from }` |
-| `DELETE /api/v1/repos/:ns/:repo/branches/*name` | `repository.push` | `{ expectedOid? }`; varsayılan branch `409` |
-| `PATCH /api/v1/repos/:ns/:repo` | `repository.settings` | `defaultBranch` alanı eklenir |
-| `GET /api/v1/repos/:ns/:repo/commits?ref=&path=&cursor=` | `repository.read` | 50'lik sayfa |
+| `DELETE /api/v1/repos/:ns/:repo/branches/*name` | `repository.push` | `{ expectedOid? }`; default branch `409` |
+| `PATCH /api/v1/repos/:ns/:repo` | `repository.settings` | `defaultBranch` field added |
+| `GET /api/v1/repos/:ns/:repo/commits?ref=&path=&cursor=` | `repository.read` | Pages of 50 |
 | `GET /api/v1/repos/:ns/:repo/commits/:sha` | `repository.read` | Commit + diff |
-| `GET /api/v1/repos/:ns/:repo/compare?base=&head=` | `repository.read` | Merge-base, ileride/geride, commit'ler, diff |
-| İç: `GET /internal/ssh/keys?fingerprint=` | `GIT_SSH_INTERNAL_TOKEN` | authorized_keys satırı |
-| İç: `POST /internal/ssh/authorize` | `GIT_SSH_INTERNAL_TOKEN` | `{ keyId, service, path }` → repo yolu + hook token |
-| İç: `POST /internal/hooks/pre-receive`, `/post-receive` | hook token | |
+| `GET /api/v1/repos/:ns/:repo/compare?base=&head=` | `repository.read` | Merge base, ahead/behind, commits, diff |
+| Internal: `GET /internal/ssh/keys?fingerprint=` | `GIT_SSH_INTERNAL_TOKEN` | authorized_keys line |
+| Internal: `POST /internal/ssh/authorize` | `GIT_SSH_INTERNAL_TOKEN` | `{ keyId, service, path }` → repository path + hook token |
+| Internal: `POST /internal/hooks/pre-receive`, `/post-receive` | hook token | |
 
-Repo yanıtına `cloneUrls: { https, ssh }` eklenir. PAT oluşturmada `repository:read` / `repository:write` seçilebilir.
+`cloneUrls: { https, ssh }` is added to the repository response. `repository:read` / `repository:write` can be selected when creating a PAT.
 
-Audit eylemleri: `git.push`, `git.push.attempted`, `git.push.rejected`, `ssh_key.added`, `ssh_key.removed`, `branch.created`, `branch.deleted`, `repository.updated` (`defaultBranch`).
+Audit actions: `git.push`, `git.push.attempted`, `git.push.rejected`, `ssh_key.added`, `ssh_key.removed`, `branch.created`, `branch.deleted`, `repository.updated` (`defaultBranch`).
 
 ## 4. Web
 
-- Repo sayfası: HTTPS/SSH clone kutusu; boş repoda "ilk push" talimatları.
-- `/<ns>/<repo>/branches`: liste, oluştur, sil (izin varsa).
-- `/<ns>/<repo>/commits/<ref>`: commit listesi (sayfalı); `/<ns>/<repo>/commit/<sha>`: commit detayı ve diff.
-- `/<ns>/<repo>/compare/<base>...<head>`: karşılaştırma.
-- Repo ayarları: varsayılan branch seçimi.
-- `/settings/ssh-keys`: key ekleme, listeleme, silme. PAT formunda Git scope'ları.
-- Diff görüntüleyici içeriği yazı olarak gösterir (escape), `dangerouslySetInnerHTML` yok.
+- Repository page: HTTPS/SSH clone box; "first push" instructions on an empty repository.
+- `/<ns>/<repo>/branches`: list, create, delete (if permitted).
+- `/<ns>/<repo>/commits/<ref>`: commit list (paginated); `/<ns>/<repo>/commit/<sha>`: commit detail and diff.
+- `/<ns>/<repo>/compare/<base>...<head>`: comparison.
+- Repository settings: default branch selection.
+- `/settings/ssh-keys`: adding, listing, deleting keys. Git scopes in the PAT form.
+- The diff viewer shows content as text (escaped), no `dangerouslySetInnerHTML`.
 
-## 5. İş kalemleri
+## 5. Work items
 
-| ID | İş | Test |
+| ID | Work | Test |
 |---|---|---|
-| P5-01 | ADR-040, bu plan, `PROJECT_STATUS.md` | Link kontrolü |
-| P5-02 | `GitRunner.stream()` (transport havuzu, hareketsizlik zaman aşımı, istemci kopunca sonlandırma), hook ortam değişkenleri, config; PAT `repository:*` scope'ları | Unit + gerçek Git |
-| P5-03 | Smart HTTP controller'ı, Basic kimlik doğrulama, gzip gövde, `/git` rotaları, Next.js rewrite | e2e: gerçek `git clone/fetch/push` (v0 ve v2), yetki matrisi, enjeksiyon |
-| P5-04 | İç API listener'ı, hook token, hook betikleri, pre/post-receive servisleri, yazma dondurma, disk eşiği | e2e: ret kuralları, fail closed, sahte/süresi dolmuş token, audit |
-| P5-05 | `ssh_keys` migration, SSH key API'si (ayrıştırma, parmak izi), iç SSH uçları | Unit (key ayrıştırma, `ssh-keygen` ile parmak izi eşitliği) + e2e |
-| P5-06 | `apps/git-ssh`: `tayyar-keys`, `tayyar-serve`, `sshd_config`, giriş betiği, imaj | e2e: gerçek `git` + `core.sshCommand` ile `tayyar-serve` (v2), komut enjeksiyon seti; container'da gerçek `sshd` duman testi |
-| P5-07 | Branch API'si ve varsayılan branch değiştirme | e2e (CAS, izinler, yazma dondurma) |
-| P5-08 | Geçmiş, commit detayı, diff, karşılaştırma | Gerçek Git ile entegrasyon + e2e (limitler, rename, ikili, `.gitattributes` sürücüsü çalışmaz) |
-| P5-09 | Web: clone kutusu, branch'ler, commit'ler, commit detayı, karşılaştırma, varsayılan branch | Bileşen testleri (diff XSS) |
-| P5-10 | Web: SSH key sayfası, PAT Git scope'ları | Bileşen testleri + tarayıcı duman testi |
-| P5-11 | Nginx Git eşlemesi, compose (`git-ssh`, `gitint`, host key volume'ü, iç listener), CI (imaj kontrolleri, SSH duman testi) | `docker compose --profile full`: HTTPS ve SSH clone/push, `:3101` nginx/web'den erişilemez, host key yeniden oluşturmada aynı |
-| P5-12 | Test raporu, `PROJECT_STATUS.md`, README | – |
+| P5-01 | ADR-040, this plan, `PROJECT_STATUS.md` | Link check |
+| P5-02 | `GitRunner.stream()` (transport pool, inactivity timeout, termination when the client disconnects), hook environment variables, config; PAT `repository:*` scopes | Unit + real Git |
+| P5-03 | Smart HTTP controller, Basic authentication, gzip body, `/git` routes, Next.js rewrite | e2e: real `git clone/fetch/push` (v0 and v2), authorization matrix, injection |
+| P5-04 | Internal API listener, hook token, hook scripts, pre/post-receive services, write freeze, disk threshold | e2e: rejection rules, fail closed, forged/expired token, audit |
+| P5-05 | `ssh_keys` migration, SSH key API (parsing, fingerprint), internal SSH endpoints | Unit (key parsing, fingerprint equality with `ssh-keygen`) + e2e |
+| P5-06 | `apps/git-ssh`: `tayyar-keys`, `tayyar-serve`, `sshd_config`, entry script, image | e2e: real `git` + `tayyar-serve` via `core.sshCommand` (v2), command injection set; smoke test with real `sshd` in the container |
+| P5-07 | Branch API and changing the default branch | e2e (CAS, permissions, write freeze) |
+| P5-08 | History, commit detail, diff, comparison | Integration with real Git + e2e (limits, rename, binary, `.gitattributes` driver does not run) |
+| P5-09 | Web: clone box, branches, commits, commit detail, comparison, default branch | Component tests (diff XSS) |
+| P5-10 | Web: SSH key page, PAT Git scopes | Component tests + browser smoke test |
+| P5-11 | Nginx Git mapping, compose (`git-ssh`, `gitint`, host key volume, internal listener), CI (image checks, SSH smoke test) | `docker compose --profile full`: HTTPS and SSH clone/push, `:3101` not reachable from nginx/web, host key the same after re-creation |
+| P5-12 | Test report, `PROJECT_STATUS.md`, README | – |
 
-Migration: `ssh_keys` (id, user_id, title, fingerprint_sha256 unique, public_key, last_used_at, created_at). Yeni bağımlılık beklenmiyor (key ayrıştırma ve HMAC `node:crypto` ile; `git-ssh` imajına `openssh-server`).
+Migration: `ssh_keys` (id, user_id, title, fingerprint_sha256 unique, public_key, last_used_at, created_at). No new dependency is expected (key parsing and HMAC with `node:crypto`; `openssh-server` in the `git-ssh` image).
 
-## 6. Tamamlanma kriterleri ve test eşlemesi
+## 6. Completion criteria and test mapping
 
-| # | Kriter | Beklenen |
+| # | Criterion | Expected |
 |---|---|---|
-| E1 | HTTPS | Gerçek `git` ile clone, fetch ve push (protokol v0 ve v2); boş repoya ilk push varsayılan branch'i ayarlar; web'de push edilen içerik görünür |
-| E2 | SSH | Gerçek `git` ile `tayyar-serve` üzerinden clone, fetch, push (v2); container'daki gerçek `sshd` ile clone/push |
-| E3 | HTTPS yetki | Kimliksiz `401` + `WWW-Authenticate`; yanlış PAT veya kullanıcı adı `401`; `repository:read` PAT ile push `403`; `api:*` PAT Git'te reddedilir; yok/gizli repo aynı `404`; `REPORTER` push `403` ve `git.push.rejected` audit'i |
-| E4 | Askıya alma | Askıya alınan kullanıcının PAT'i ve SSH key'i her iki transport'ta anında reddedilir |
-| E5 | Hook kuralları | `DEVELOPER` tag push edemez, `MAINTAINER` eder; varsayılan branch silinemez; `refs/heads`, `refs/tags` dışı reddedilir; arşivli repo, yazma dondurma, disk eşiği mesajla reddeder; iç API'ye ulaşılamazsa push reddedilir; sahte, süresi dolmuş veya başka repoya ait hook token'ı reddedilir |
-| E6 | Push audit'i | `git.push`: ref, eski/yeni SHA, force bayrağı, kimlik bilgisi türü; `pushed_at`, `is_empty` güncel |
-| E7 | Enjeksiyon | SSH komut seti (`git-upload-archive`, `;`, `$()`, `--upload-pack=`, `-` ile başlayan yol, `..`, mutlak yol, tırnak kaçırma, fazla argüman) reddedilir ve yan etki yok; HTTP'de dumb HTTP ve bilinmeyen `service` `404`/`403`; Git `Content-Type`'ı olmayan `POST` reddedilir |
-| E8 | İç API | `/internal` public listener'da yok (`404`); iç uçlar token'sız `401`; container'da `:3101` nginx ve web'den erişilemez |
-| E9 | SSH key'leri | Ekle/listele/sil; desteklenmeyen tür, RSA < 2048, bozuk key `400`; aynı key ikinci hesaba `409`; parmak izi `ssh-keygen -lf` ile aynı; audit |
-| E10 | Branch'ler | Oluştur/sil CAS ile (`409 ref_changed`); varsayılan branch silinemez; varsayılan branch değiştirilir (`HEAD` ve DB); `REPORTER` `403`, arşivli repo `403`, yazma dondurma `503` |
-| E11 | Geçmiş ve diff | Sayfalı geçmiş (yol filtresi dahil), commit detayı (ekleme/silme/rename/ikili), karşılaştırma (ileride/geride), limit aşımında özet; `.gitattributes` diff sürücüsü çalışmaz |
-| E12 | Web | Clone kutusu, branch'ler, commit'ler, diff, karşılaştırma, SSH key ve PAT ekranları; diff ve commit mesajında HTML yazı olarak görünür |
-| E13 | Kalıcılık ve limitler | `git-ssh` yeniden oluşturulunca host key değişmez; push boyutu limiti; transport zaman aşımı süreci sonlandırır |
-| E14 | Mevcut testler | Faz 1–4 testleri geçer; yeni rotalar route kapsama testinde; CI yeşil |
+| E1 | HTTPS | Clone, fetch and push with real `git` (protocol v0 and v2); the first push to an empty repository sets the default branch; pushed content is visible in the web |
+| E2 | SSH | Clone, fetch, push with real `git` through `tayyar-serve` (v2); clone/push with the real `sshd` in the container |
+| E3 | HTTPS authorization | Without credentials `401` + `WWW-Authenticate`; wrong PAT or username `401`; push with a `repository:read` PAT `403`; an `api:*` PAT is rejected for Git; missing/hidden repository the same `404`; `REPORTER` push `403` and a `git.push.rejected` audit entry |
+| E4 | Suspension | A suspended user's PAT and SSH key are rejected immediately on both transports |
+| E5 | Hook rules | `DEVELOPER` cannot push tags, `MAINTAINER` can; the default branch cannot be deleted; anything outside `refs/heads`, `refs/tags` is rejected; archived repository, write freeze, disk threshold reject with a message; if the internal API is unreachable the push is rejected; a forged, expired or other-repository hook token is rejected |
+| E6 | Push audit | `git.push`: ref, old/new SHA, force flag, credential type; `pushed_at`, `is_empty` up to date |
+| E7 | Injection | The SSH command set (`git-upload-archive`, `;`, `$()`, `--upload-pack=`, path starting with `-`, `..`, absolute path, quote escaping, extra arguments) is rejected with no side effect; over HTTP, dumb HTTP and an unknown `service` `404`/`403`; a `POST` without a Git `Content-Type` is rejected |
+| E8 | Internal API | `/internal` does not exist on the public listener (`404`); internal endpoints without a token `401`; in the container `:3101` is not reachable from nginx and web |
+| E9 | SSH keys | Add/list/delete; unsupported type, RSA < 2048, malformed key `400`; the same key on a second account `409`; fingerprint the same as `ssh-keygen -lf`; audit |
+| E10 | Branches | Create/delete with CAS (`409 ref_changed`); the default branch cannot be deleted; the default branch is changed (`HEAD` and DB); `REPORTER` `403`, archived repository `403`, write freeze `503` |
+| E11 | History and diff | Paginated history (including path filter), commit detail (addition/deletion/rename/binary), comparison (ahead/behind), summary when a limit is exceeded; a `.gitattributes` diff driver does not run |
+| E12 | Web | Clone box, branches, commits, diff, comparison, SSH key and PAT screens; HTML in diffs and commit messages appears as text |
+| E13 | Persistence and limits | The host key does not change when `git-ssh` is re-created; push size limit; the transport timeout terminates the process |
+| E14 | Existing tests | Phase 1–4 tests pass; new routes in the route coverage test; CI green |
