@@ -208,17 +208,21 @@ function useJobLog(fullName: string, job: CiJob): { logs: Logs; error: string | 
   const [loaded, setLoaded] = useState(false);
   const after = useRef(-1);
   const done = useRef(false);
+  const busy = useRef(false);
   const finished = !ACTIVE.includes(job.state);
 
   const fetchMore = useCallback(async () => {
+    if (busy.current) return;
+    busy.current = true;
     try {
       for (;;) {
         const page = await api<CiLog>(`${ciApi(fullName)}/jobs/${job.id}/log?${new URLSearchParams({ after: String(after.current) })}`);
-        if (page.chunks.length > 0) {
-          after.current = page.chunks.at(-1)!.seq;
+        const fresh = page.chunks.filter((c) => c.seq > after.current);
+        if (fresh.length > 0) {
+          after.current = fresh.at(-1)!.seq;
           setLogs((prev) => {
             const next = new Map(prev);
-            for (const c of page.chunks) next.set(c.step, (next.get(c.step) ?? "") + c.content);
+            for (const c of fresh) next.set(c.step, (next.get(c.step) ?? "") + c.content);
             return next;
           });
         }
@@ -229,6 +233,7 @@ function useJobLog(fullName: string, job: CiJob): { logs: Logs; error: string | 
     } catch (err) {
       setError(ciMessage(err));
     } finally {
+      busy.current = false;
       setLoaded(true);
     }
   }, [fullName, job.id]);
