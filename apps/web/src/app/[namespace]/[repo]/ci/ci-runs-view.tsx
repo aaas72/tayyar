@@ -8,6 +8,7 @@ import { Alert, Box, BoxList, Button, EmptyState, Pagination, RelativeTime, Sele
 import { api } from "@/lib/api";
 import { CiStateIcon, CI_STATE, ciApi, ciMessage, ciRunHref, duration, EVENT_TEXT } from "@/lib/ci";
 import { commitHref, shortOid } from "@/lib/repo";
+import { usePolling } from "@/lib/use-polling";
 import { RepoHeader } from "../repo-header";
 import { useRepo } from "../use-repo";
 import { useLocale, useMessages } from "@/i18n";
@@ -43,11 +44,7 @@ export function CiRunsView() {
   }, [repo, page, state]);
   useEffect(load, [load]);
   const active = list?.items.some((r) => ACTIVE.includes(r.state)) ?? false;
-  useEffect(() => {
-    if (!active) return;
-    const timer = setInterval(load, REFRESH_MS);
-    return () => clearInterval(timer);
-  }, [active, load]);
+  usePolling(load, REFRESH_MS, active);
 
   if (!info) return null;
   if (failure) return <Alert>{failure}</Alert>;
