@@ -55,7 +55,7 @@ pnpm monorepo içinde modüler bir monolit. Mikroservis yok.
 | `apps/git-ssh` | SSH girişi (zorunlu komutlu OpenSSH) |
 | `packages/shared` | Web ve API'nin ortak zod şemaları ve tipleri |
 | `infrastructure/` | Dockerfile'lar, Nginx ayarı, güvenlik duvarı ve systemd birimleri |
-| `docs/` | Bağlayıcı teknik belge: mimari, güvenlik ve 85 mimari karar kaydı |
+| `docs/` | Bağlayıcı teknik belge: mimari, güvenlik ve 86 mimari karar kaydı |
 
 Kodun uyduğu kurallardan bazıları (her biri lint ya da testle denetlenir):
 
@@ -77,7 +77,7 @@ pnpm stack:up                 # nginx + web + api + git-ssh + postgres
 pnpm admin:create --username admin --email admin@example.com --name "Admin"
 ```
 
-Son komutun yazdırdığı aktivasyon bağlantısını açın, parolanızı belirleyin ve http://127.0.0.1:8080 adresinden giriş yapın. `pnpm db:seed:demo` demo kullanıcılar, projeler ve repolar ekler (`DEMO_LOCALE=en` ile İngilizce içerik). Ayrıntılar [geliştirme kılavuzunda](docs/development/DEVELOPMENT.md); gerçek sunucu için [kurulum kılavuzunu](docs/operations/INSTALL.md) izleyin (TLS, dosyadan secret'lar, güvenlik duvarı, yedekler).
+Son komutun yazdırdığı aktivasyon bağlantısını açın, parolanızı belirleyin ve http://127.0.0.1:8080 adresinden giriş yapın. `pnpm db:seed:demo` demo kullanıcılar, projeler ve repolar ekler (`DEMO_LOCALE=en` ile İngilizce içerik). Ayrıntılar [geliştirme kılavuzunda](docs/development/DEVELOPMENT.md); gerçek sunucu için [kurulum kılavuzunu](docs/operations/INSTALL.md) izleyin (TLS, dosyadan secret'lar, güvenlik duvarı, yedekler). Her [sürüm](https://github.com/ensarsnr/tayyar/releases) imajları amd64 ve arm64 için GitHub Container Registry'ye yükler; sunucunun imajları derlemesi gerekmez.
 
 ## Testler
 

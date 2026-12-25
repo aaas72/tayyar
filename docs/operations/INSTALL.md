@@ -8,7 +8,7 @@ This guide was tried by following it to the letter in the local staging environm
 
 | Location | Contents | Owner / permissions |
 |---|---|---|
-| `/opt/tayyar` | Git checkout at a version tag (`git checkout v1.0.0`) | root, `0755` |
+| `/opt/tayyar` | Git checkout at a version tag (`git checkout v1.0.0`); compose file, Nginx configuration, scripts | root, `0755` |
 | `/etc/tayyar/tayyar.env` | Settings (no secrets) | root, `0640` |
 | `/etc/tayyar/secrets/` | Secret files | root, directory `0700`, files `0644` |
 | `/etc/tayyar/tls/` | Certificate chain and key | root, directory `0700`, files `0644` |
@@ -22,6 +22,7 @@ For brevity in this document:
 ```bash
 dc() { docker compose -p tayyar --env-file /etc/tayyar/tayyar.env -f /opt/tayyar/docker-compose.prod.yml "$@"; }
 TAYYAR_VERSION=$(. /etc/tayyar/tayyar.env; echo "$TAYYAR_VERSION")     # image tag
+TAYYAR_IMAGES=$(. /etc/tayyar/tayyar.env; echo "${TAYYAR_IMAGES:-tayyar}")   # image names (§4)
 ```
 
 ## 1. Prerequisites
@@ -35,14 +36,14 @@ TAYYAR_VERSION=$(. /etc/tayyar/tayyar.env; echo "$TAYYAR_VERSION")     # image t
 ## 2. Directories and checkout
 
 ```bash
-git clone <repository on the company Git server> /opt/tayyar
-cd /opt/tayyar && git checkout v1.0.0            # version tag (the first one is created at go-live)
+git clone https://github.com/ensarsnr/tayyar.git /opt/tayyar
+cd /opt/tayyar && git checkout v1.0.0            # a version tag: see the releases page
 install -d -m 0700 /etc/tayyar/secrets /etc/tayyar/tls
 install -d -m 0700 -o 10001 -g 10001 /var/lib/tayyar/audit /var/backups/tayyar
 install -m 0640 infrastructure/production/tayyar.env.example /etc/tayyar/tayyar.env
 ```
 
-Fill in `/etc/tayyar/tayyar.env`: `TAYYAR_VERSION` (version tag), `APP_ORIGINS` (the address users open, exactly), `GIT_SSH_URL`, SMTP settings, and `NGINX_ALLOWLIST` if needed. The file contains no secrets.
+Fill in `/etc/tayyar/tayyar.env`: `TAYYAR_VERSION` (the version tag without the `v`), `TAYYAR_IMAGES` if you use published images (§4), `APP_ORIGINS` (the address users open, exactly), `GIT_SSH_URL`, SMTP settings, and `NGINX_ALLOWLIST` if needed. The file contains no secrets.
 
 ## 3. Firewall
 
@@ -97,11 +98,21 @@ Second line of defense (optional): copy `infrastructure/nginx/allowlist.example.
 
 ## 4. Images
 
-There is no registry; images are built on the server (ADR-056 §10). Base images are pinned by digest.
+Two ways, both from the same version tag ([ADR-086](../decisions/ARCHITECTURE_DECISION_RECORDS.md#adr-086)):
 
-```bash
-cd /opt/tayyar && dc build
-```
+- **Published images** (amd64 and arm64). Every release is built by the project's GitHub Actions, passes the same checks and Trivy scan as CI, and is published to GitHub Container Registry. Set `TAYYAR_IMAGES=ghcr.io/ensarsnr/tayyar` in `/etc/tayyar/tayyar.env`, then:
+
+  ```bash
+  dc pull api web git-ssh runner migrate
+  ```
+
+- **Built on the server** (`TAYYAR_IMAGES` unset; the images are named `tayyar/<name>`). For a modified version, or a server that cannot reach the registry. Base images are pinned by digest.
+
+  ```bash
+  cd /opt/tayyar && dc build
+  ```
+
+The checkout is needed either way: the compose file, the Nginx configuration and the helper scripts come from it.
 
 ## 5. Secrets and certificate
 
@@ -110,7 +121,7 @@ Create the secret files (with the Node in the API image; existing files are not 
 ```bash
 docker run --rm --user 0 --network none \
   -v /opt/tayyar/scripts:/s:ro -v /etc/tayyar/secrets:/out \
-  --entrypoint node tayyar/api:"$(. /etc/tayyar/tayyar.env; echo "$TAYYAR_VERSION")" \
+  --entrypoint node "$TAYYAR_IMAGES/api:$TAYYAR_VERSION" \
   /s/deploy.mjs secrets --dir /out --db tayyar
 ```
 
@@ -144,7 +155,7 @@ Open the link and set the password. Two-factor authentication is off for now ([A
 
    ```bash
    docker run --rm --user 0 --network none -v tayyar_git_ssh_host_keys:/k:ro -v /root:/o \
-     --entrypoint tar tayyar/git-ssh:"$TAYYAR_VERSION" -C /k -cpf /o/tayyar-ssh-host-keys.tar .
+     --entrypoint tar "$TAYYAR_IMAGES/git-ssh:$TAYYAR_VERSION" -C /k -cpf /o/tayyar-ssh-host-keys.tar .
    ```
 
    Put the file next to the MFA and backup keys, and delete it from the server. Announce the fingerprint to users: `ssh-keyscan -p 2222 git.sirket.local | ssh-keygen -lf -`.
@@ -162,6 +173,7 @@ dc run --rm -T backup                         # 1) backup; note the name in the 
 cd /opt/tayyar && git fetch --tags && git checkout v1.0.1
 sed -i 's/^TAYYAR_VERSION=.*/TAYYAR_VERSION=1.0.1/' /etc/tayyar/tayyar.env
 dc build && dc up -d --wait                   # 2) migrate applies the new migrations
+                                              #    (published images: dc pull api web git-ssh runner migrate, not dc build)
 dc exec nginx nginx -t && dc exec nginx nginx -s reload   # 3) reload the Nginx configuration
 ```
 

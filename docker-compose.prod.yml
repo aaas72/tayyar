@@ -4,6 +4,10 @@
 # tayyar.env.example); secrets only from files (scripts/deploy.mjs secrets).
 #
 #   docker compose -p tayyar --env-file /etc/tayyar/tayyar.env -f docker-compose.prod.yml up -d --build --wait
+#
+# Images: built on the server as tayyar/<name>:TAYYAR_VERSION, or published
+# ones with TAYYAR_IMAGES=ghcr.io/ensarsnr/tayyar and `pull` instead of
+# `build` (ADR-086).
 #   docker compose … run --rm backup            # ops profile: backup, restore, reconcile
 #
 # See docs/operations/INSTALL.md.
@@ -167,7 +171,7 @@ services:
       context: .
       dockerfile: infrastructure/docker/api.Dockerfile
       target: migrate
-    image: tayyar/migrate:${TAYYAR_VERSION:-local}
+    image: ${TAYYAR_IMAGES:-tayyar}/migrate:${TAYYAR_VERSION:-local}
     restart: "no"
     environment:
       MIGRATION_DATABASE_URL_FILE: /run/secrets/migration_database_url
@@ -185,7 +189,7 @@ services:
     build:
       context: .
       dockerfile: infrastructure/docker/api.Dockerfile
-    image: tayyar/api:${TAYYAR_VERSION:-local}
+    image: ${TAYYAR_IMAGES:-tayyar}/api:${TAYYAR_VERSION:-local}
     restart: unless-stopped
     environment: *api-env
     secrets: *api-secrets
@@ -213,7 +217,7 @@ services:
     build:
       context: .
       dockerfile: infrastructure/docker/git-ssh.Dockerfile
-    image: tayyar/git-ssh:${TAYYAR_VERSION:-local}
+    image: ${TAYYAR_IMAGES:-tayyar}/git-ssh:${TAYYAR_VERSION:-local}
     restart: unless-stopped
     environment:
       GIT_SSH_INTERNAL_TOKEN_FILE: /run/secrets/git_ssh_internal_token
@@ -246,7 +250,7 @@ services:
     build:
       context: .
       dockerfile: infrastructure/docker/runner.Dockerfile
-    image: tayyar/runner:${TAYYAR_VERSION:-local}
+    image: ${TAYYAR_IMAGES:-tayyar}/runner:${TAYYAR_VERSION:-local}
     restart: unless-stopped
     environment:
       TAYYAR_INTERNAL_API: http://api-internal:3101
@@ -281,7 +285,7 @@ services:
       dockerfile: infrastructure/docker/web.Dockerfile
       args:
         API_URL: http://api:3001
-    image: tayyar/web:${TAYYAR_VERSION:-local}
+    image: ${TAYYAR_IMAGES:-tayyar}/web:${TAYYAR_VERSION:-local}
     restart: unless-stopped
     networks: [app]
     environment:
@@ -337,7 +341,7 @@ services:
   # --- maintenance commands (profile ops; docker compose run --rm <name>) ---
   backup:
     profiles: [ops]
-    image: tayyar/api:${TAYYAR_VERSION:-local}
+    image: ${TAYYAR_IMAGES:-tayyar}/api:${TAYYAR_VERSION:-local}
     command: ["node", "dist/cli/backup.js"]
     environment: &ops-env
       <<: *api-env
@@ -367,7 +371,7 @@ services:
   # docker compose run --rm restore <backup name>  (stop api and git-ssh first; RUNBOOK §2)
   restore:
     profiles: [ops]
-    image: tayyar/api:${TAYYAR_VERSION:-local}
+    image: ${TAYYAR_IMAGES:-tayyar}/api:${TAYYAR_VERSION:-local}
     entrypoint: ["node", "dist/cli/restore.js"]
     environment: *ops-env
     secrets: *ops-secrets
@@ -380,7 +384,7 @@ services:
   # docker compose run --rm reconcile [--apply]
   reconcile:
     profiles: [ops]
-    image: tayyar/api:${TAYYAR_VERSION:-local}
+    image: ${TAYYAR_IMAGES:-tayyar}/api:${TAYYAR_VERSION:-local}
     entrypoint: ["node", "dist/cli/reconcile.js"]
     environment: *ops-env
     secrets: *ops-secrets
@@ -394,7 +398,7 @@ services:
   # Prints a one-time activation link (first ADMIN, INSTALL.md).
   admin-create:
     profiles: [ops]
-    image: tayyar/api:${TAYYAR_VERSION:-local}
+    image: ${TAYYAR_IMAGES:-tayyar}/api:${TAYYAR_VERSION:-local}
     entrypoint: ["node", "dist/cli/admin-create.js"]
     environment: *api-env
     secrets: *api-secrets
@@ -409,7 +413,7 @@ services:
   # TOTP secret to the current key (INSTALL.md §8). Exit 0 = none left.
   mfa-rekey:
     profiles: [ops]
-    image: tayyar/api:${TAYYAR_VERSION:-local}
+    image: ${TAYYAR_IMAGES:-tayyar}/api:${TAYYAR_VERSION:-local}
     entrypoint: ["node", "dist/cli/mfa-rekey.js"]
     environment: *api-env
     secrets: *api-secrets

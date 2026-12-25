@@ -1,0 +1,169 @@
+# Release (ADR-086). A version tag (v1.2.3, v1.2.3-rc.1) builds the five
+# images for amd64 and arm64 on native runners, runs the same image checks as
+# CI, publishes them to GitHub Container Registry as multi-arch images and
+# creates the GitHub release with generated notes. Run by hand (Actions → Release
+# → Run workflow), or on a pull request that touches the images, it builds and
+# checks both architectures without publishing anything.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - infrastructure/docker/**
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CHECKPOINT_DISABLE: "1"
+
+jobs:
+  images:
+    name: Images (${{ matrix.arch }})
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+    env:
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The version comes from the tag; a manual or pull request run uses a
+      # throwaway one and never publishes. Values reach the shell through env, not ${{ }}.
+      - name: Version
+        env:
+          EVENT: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          if [ "$EVENT" = push ]; then
+            printf '%s' "$REF_NAME" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$' || { echo "not a version tag: $REF_NAME"; exit 1; }
+            version="${REF_NAME#v}"; publish=true
+          else
+            version="0.0.0-dryrun"; publish=false
+          fi
+          repo=$(printf '%s' "$REPO" | tr '[:upper:]' '[:lower:]')
+          { echo "VERSION=$version"; echo "PUBLISH=$publish"; echo "IMAGES=ghcr.io/$repo"; echo "SOURCE=https://github.com/$REPO"; } >> "$GITHUB_ENV"
+
+      - name: Build
+        run: |
+          build() { # name dockerfile [target]
+            docker build -f "infrastructure/docker/$2" ${3:+--target "$3"} \
+              --label "org.opencontainers.image.source=$SOURCE" \
+              --label "org.opencontainers.image.version=$VERSION" \
+              --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+              --label "org.opencontainers.image.licenses=AGPL-3.0-only" \
+              -t "tayyar/$1:ci" .
+          }
+          build api api.Dockerfile
+          build migrate api.Dockerfile migrate
+          build web web.Dockerfile
+          build git-ssh git-ssh.Dockerfile
+          build runner runner.Dockerfile
+
+      # The same checks as the CI images job (ci.yml), on both architectures.
+      - name: Runtime images carry no npm, corepack or Prisma CLI and run as non-root
+        run: |
+          for image in tayyar/api:ci tayyar/web:ci tayyar/git-ssh:ci tayyar/migrate:ci tayyar/runner:ci; do
+            docker run --rm --entrypoint sh "$image" -c '! command -v npm && ! command -v npx && ! command -v corepack && [ ! -d /usr/local/lib/node_modules/npm ]'
+            test "$(docker run --rm --entrypoint id "$image" -u)" != "0"
+          done
+          docker run --rm --entrypoint sh tayyar/api:ci -c '[ ! -e node_modules/.bin/prisma ] && [ ! -d node_modules/prisma ]'
+
+      - name: API image has git >= 2.45; git-ssh has the same git
+        run: |
+          docker run --rm --entrypoint sh tayyar/api:ci -c \
+            'v=$(git --version | cut -d" " -f3); [ "$(printf "2.45\n%s\n" "$v" | sort -V | head -1)" = "2.45" ] && [ "$(stat -c %u:%a /srv/git)" = "10001:700" ]'
+          test "$(docker run --rm --entrypoint git tayyar/git-ssh:ci --version)" = "$(docker run --rm --entrypoint git tayyar/api:ci --version)"
+
+      - name: git-ssh SSH smoke test
+        run: node infrastructure/git-ssh/smoke.mjs tayyar/git-ssh:ci
+
+      # ADR-056 §10: fixable HIGH/CRITICAL findings stop the release. Same
+      # pinned Trivy as CI (a multi-arch digest).
+      - name: Image scan (Trivy)
+        run: |
+          mkdir -p "$RUNNER_TEMP/trivy"
+          for image in api web git-ssh migrate runner; do
+            docker save "tayyar/$image:ci" -o "$RUNNER_TEMP/trivy/$image.tar"
+            docker run --rm -v "$RUNNER_TEMP/trivy:/work" \
+              aquasec/trivy:0.69.3@sha256:bcc376de8d77cfe086a917230e818dc9f8528e3c852f7b1aff648949b6258d1c \
+              image --cache-dir /work/cache --input "/work/$image.tar" --scanners vuln \
+              --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 --no-progress
+            rm "$RUNNER_TEMP/trivy/$image.tar"
+          done
+
+      # One tag per architecture; the publish job joins them into one name.
+      - name: Push (version tags only)
+        if: env.PUBLISH == 'true'
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ACTOR: ${{ github.actor }}
+        run: |
+          printf '%s' "$TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
+          for image in api web git-ssh migrate runner; do
+            docker tag "tayyar/$image:ci" "$IMAGES/$image:$VERSION-$ARCH"
+            docker push -q "$IMAGES/$image:$VERSION-$ARCH"
+          done
+          docker logout ghcr.io
+
+  publish:
+    name: Publish
+    needs: images
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      packages: write
+    steps:
+      - name: Multi-arch images
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ACTOR: ${{ github.actor }}
+          REF_NAME: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          version="${REF_NAME#v}"
+          images="ghcr.io/$(printf '%s' "$REPO" | tr '[:upper:]' '[:lower:]')"
+          printf '%s' "$TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
+          for image in api web git-ssh migrate runner; do
+            tags="-t $images/$image:$version"
+            # A pre-release (1.2.0-rc.1) does not move "latest".
+            case "$version" in *-*) ;; *) tags="$tags -t $images/$image:latest" ;; esac
+            # shellcheck disable=SC2086
+            docker buildx imagetools create $tags "$images/$image:$version-amd64" "$images/$image:$version-arm64"
+            docker buildx imagetools inspect "$images/$image:$version"
+          done
+          docker logout ghcr.io
+
+      - name: GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REF_NAME: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          flags="--generate-notes --verify-tag"
+          case "$REF_NAME" in *-*) flags="$flags --prerelease" ;; esac
+          # shellcheck disable=SC2086
+          gh release create "$REF_NAME" -R "$REPO" --title "$REF_NAME" $flags

@@ -42,7 +42,7 @@ On the new server, do [INSTALL.md](INSTALL.md) §1–4 (prerequisites, directori
 
    ```bash
    docker run --rm --user 0 --network none -v tayyar_git_ssh_host_keys:/k -v /root:/o:ro \
-     --entrypoint tar tayyar/git-ssh:"$TAYYAR_VERSION" -C /k -xpf /o/tayyar-ssh-host-keys.tar
+     --entrypoint tar "$TAYYAR_IMAGES/git-ssh:$TAYYAR_VERSION" -C /k -xpf /o/tayyar-ssh-host-keys.tar
    ```
 
 6. **Restore.** The backup name is the subdirectory in the backup directory (the newest: `ls /var/backups/tayyar | tail -1`):
