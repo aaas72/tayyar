@@ -12,6 +12,7 @@ import { PagesStateIcon } from "@/lib/pages";
 import { pullHref } from "@/lib/pull";
 import { paramsOf, serverText } from "@/lib/server-text";
 import { commitHref, shortOid } from "@/lib/repo";
+import { usePolling } from "@/lib/use-polling";
 import { RepoHeader } from "../repo-header";
 import { useRepo } from "../use-repo";
 import { useMessages } from "@/i18n";
@@ -56,11 +57,7 @@ export function CiRunView() {
   }, [repo, number]);
   useEffect(load, [load]);
   const active = run ? ACTIVE.includes(run.state) || run.jobs.some((j) => ACTIVE.includes(j.state)) : false;
-  useEffect(() => {
-    if (!active) return;
-    const timer = setInterval(load, RUN_REFRESH_MS);
-    return () => clearInterval(timer);
-  }, [active, load]);
+  usePolling(load, RUN_REFRESH_MS, active);
 
   if (!info) return null;
   if (failure) return <Alert>{failure}</Alert>;
@@ -239,14 +236,10 @@ function useJobLog(fullName: string, job: CiJob): { logs: Logs; error: string | 
   useEffect(() => {
     void fetchMore();
   }, [fetchMore]);
-  useEffect(() => {
-    // once the job is over, one more fetch picks up the last lines
-    if (finished && done.current) return;
-    const timer = setInterval(() => {
-      if (!done.current) void fetchMore();
-    }, LOG_REFRESH_MS);
-    return () => clearInterval(timer);
-  }, [finished, fetchMore]);
+  // once the job is over, one more fetch picks up the last lines
+  usePolling(() => {
+    if (!done.current) void fetchMore();
+  }, LOG_REFRESH_MS, !(finished && done.current));
   return { logs, error, loaded };
 }
 
