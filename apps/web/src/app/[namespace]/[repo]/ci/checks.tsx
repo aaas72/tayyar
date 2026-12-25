@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Box } from "@/components/ui";
 import { api } from "@/lib/api";
+import { usePolling } from "@/lib/use-polling";
 import { StatusIcon, STATUS_TEXT } from "@/lib/ci";
 import { repoApi } from "@/lib/repo";
 import { useMessages } from "@/i18n";
@@ -38,11 +39,7 @@ export function ChecksBox({ fullName, sha, onChange }: { fullName: string; sha: 
   }, [fullName, sha]);
   useEffect(load, [load]);
   const pending = data?.state === "pending";
-  useEffect(() => {
-    if (!pending) return;
-    const timer = setInterval(load, REFRESH_MS);
-    return () => clearInterval(timer);
-  }, [pending, load]);
+  usePolling(load, REFRESH_MS, pending);
 
   if (!data || data.state === null) return null;
   const counts = data.statuses.reduce<Record<string, number>>((acc, s) => ({ ...acc, [s.state]: (acc[s.state] ?? 0) + 1 }), {});
