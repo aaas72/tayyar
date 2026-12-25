@@ -5,6 +5,7 @@ import { useCallback, useEffect, useId, useState, type FormEvent } from "react";
 import { GlobeIcon } from "@/components/icons";
 import { Alert, Button, Card, Checkbox, Field, Label, RelativeTime, inputClass } from "@/components/ui";
 import { api } from "@/lib/api";
+import { usePolling } from "@/lib/use-polling";
 import { PagesStateIcon, adminPagesApi, formatBytes, pagesApi, pagesMessage, pending } from "@/lib/pages";
 import { paramsOf, serverText } from "@/lib/server-text";
 import { useMessages } from "@/i18n";
@@ -32,11 +33,7 @@ export function PagesSettings({ repo, branches, isAdmin }: { repo: Repository; b
 
   // a build in the queue: look again shortly
   const waiting = info?.builds.some((b) => pending(b.state)) ?? false;
-  useEffect(() => {
-    if (!waiting) return;
-    const timer = setTimeout(load, POLL_MS);
-    return () => clearTimeout(timer);
-  }, [waiting, info, load]);
+  usePolling(load, POLL_MS, waiting);
 
   async function run(action: () => Promise<PagesInfo | void>, done: string) {
     setBusy(true);
