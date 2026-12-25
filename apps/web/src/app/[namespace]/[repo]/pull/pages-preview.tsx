@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import { GlobeIcon } from "@/components/icons";
 import { Box } from "@/components/ui";
 import { api } from "@/lib/api";
+import { usePolling } from "@/lib/use-polling";
 import { PagesStateIcon, pending } from "@/lib/pages";
 import { pullApi } from "@/lib/pull";
 import { paramsOf, serverText } from "@/lib/server-text";
@@ -27,11 +28,7 @@ export function PagesPreviewBox({ fullName, number, headSha }: { fullName: strin
   useEffect(load, [load, headSha]);
   const preview = data?.preview ?? null;
   const waiting = pending(preview?.state) || (preview?.state === null && preview.source === "branch");
-  useEffect(() => {
-    if (!waiting) return;
-    const timer = setInterval(load, REFRESH_MS);
-    return () => clearInterval(timer);
-  }, [waiting, load]);
+  usePolling(load, REFRESH_MS, waiting);
 
   if (!preview) return null;
   return (
